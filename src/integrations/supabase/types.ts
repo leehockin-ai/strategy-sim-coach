@@ -738,6 +738,7 @@ export type Database = {
           id: string
           label: string
           metadata: NonNullable<Json>
+          readiness: NonNullable<Json>
           updated_at: string
         }
         ComputedFields: never
@@ -750,6 +751,7 @@ export type Database = {
           id?: string
           label: string
           metadata?: NonNullable<Json>
+          readiness?: NonNullable<Json>
           updated_at?: string
         }
         Update: {
@@ -761,6 +763,7 @@ export type Database = {
           id?: string
           label?: string
           metadata?: NonNullable<Json>
+          readiness?: NonNullable<Json>
           updated_at?: string
         }
         Relationships: []

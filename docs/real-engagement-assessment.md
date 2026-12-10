@@ -102,3 +102,29 @@ Limitations: the PDF depends on the browser's print dialog (headers, footers and
 narrative text is the same in both reports and is not separately editable per report; redaction hides an excerpt's wording, not
 the AI's description of it, so a reviewer should read the narrative for client-sensitive detail before approving; approval and
 sign-off are recorded, but nothing is sent and no certificate is issued.
+
+## Evidence Readiness Gate
+
+Each case carries a reviewer-entered **evidence inventory** (`engagement_cases.readiness`):
+
+- **Expected evidence**: every session, artifact and message the engagement should have produced, with a status (present in full, partly present, missing, not assessed directly), the sources that hold it, a note, and a materiality judgement that only a reviewer sets.
+- **Source inventory**: for each source, facts worked out from the stored text (passages, first and last position, timestamp range, pages with text, cut-off flag, duplicate files and repeated paragraphs, and which AI versions read it) shown next to what only a person can know (pages in the original, pages extracted in full or in part, images and tables and whether they were checked, who made the record, where it came from).
+
+Rules:
+
+- "Text was read" (extraction) is never presented as "the record is complete". Completeness is a reviewer's note.
+- A gap is never a weakness. The AI is given the inventory and told to assess the available evidence only, never to guess at a missing session, page, image or attachment.
+- A record written by the candidate afterwards is a coach self-report even when it quotes clients or reports numbers. It is not independent corroboration.
+- Readiness is **preliminary** while any gap is open, **ready for a final decision** when none is, and **not recorded** when no inventory exists. There is no count or percentage: one open gap is enough.
+- A final sign-off is refused, in the browser and on the server, until each open gap is marked not material or the reviewer writes a waiver. The waiver is shown in the internal report only.
+- Each AI version stores the readiness it was run under and the IDs of the sources it read.
+
+## Development review and outcomes
+
+New AI versions also draft a **development review** for the coach, shown in the candidate report under the title "Your Strategyzer Coaching & Development Review". Each point describes one real moment and must keep at least one quote found word for word in the sources; points without one are removed. A point is shown as "seen more than once" only when verified quotes come from at least two different passages. Counterexamples are kept only when their quotes verify. Versions made before this existed are still readable and fall back to the earlier strengths and development lists.
+
+The development review is separate from the certification outcome. Reviewers choose between Certified Strategyzer Coach, Additional evidence required and Further development before certification. The earlier "with development priorities" value is kept only so earlier saved reviews still read correctly: every certified coach receives development feedback.
+
+## Comparing AI versions
+
+When a case has more than one completed AI version, the workspace and the internal report compare the selected version with the one before it: rating and confidence per criterion, excerpts kept, new and no longer cited, and which new excerpts come from newly added sources. Both versions are always kept.

@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { EvidenceFileError, extractEvidence, LIMITS, MIME, segmentText, type ArchiveChild, type Extracted } from "./engagement-extract";
 import { adminOf, aiGate, applyGuards, assembleEvidence, AUTHORIZATION_STATEMENT, EMPTY_REPORT, metadataOf, reviewSchema, SOURCE_CLASS_KEYS, type EvidenceRow, type ReviewInput } from "./engagement-assessment";
+import { inventoryForModel, readinessOf, readinessSchema, readinessSummary, itemLine, signOffBlocker } from "./engagement-readiness";
 import { METHODOLOGY_VERSION, RUBRIC_VERSION, THRESHOLDS } from "./engagement-rubric";
 
 export const BUCKET = "engagement-evidence";
@@ -121,7 +122,7 @@ export async function loadCase(client: Client, caseId: string) {
   ]);
   if (evidence.error || assessments.error || reviews.error || auths.error) throw new Error("The case could not be loaded.");
   const gate = aiGate({ dataBasis: c.data_basis, authorizations: auths.data, hasKey: !!process.env["LOVABLE_API_KEY"], realDataAuthorized: realDataAuthorized() });
-  return { case: { ...c, metadata: metadataOf(c.metadata), admin_requirements: adminOf(c.admin_requirements) }, evidence: evidence.data as EvidenceRow[], assessments: assessments.data, reviews: reviews.data, authorizations: auths.data,
+  return { case: { ...c, metadata: metadataOf(c.metadata), admin_requirements: adminOf(c.admin_requirements), readiness: readinessOf(c.readiness) }, evidence: evidence.data as EvidenceRow[], assessments: assessments.data, reviews: reviews.data, authorizations: auths.data,
     capability: cap, gate, realDataAuthorized: realDataAuthorized(), rubricVersion: RUBRIC_VERSION, methodologyVersion: METHODOLOGY_VERSION, thresholds: THRESHOLDS };
 }
 
@@ -134,7 +135,7 @@ export async function recordAuthorization(client: Client, caseId: string) {
 }
 
 /** Runs one new assessment version. Earlier versions and all human reviews are left untouched. */
-export async function runAssessment(client: Client, caseId: string, generate: (i: { label: string; metadata: ReturnType<typeof metadataOf>; evidenceText: string }) => Promise<unknown>, model: string) {
+export async function runAssessment(client: Client, caseId: string, generate: (i: { label: string; metadata: ReturnType<typeof metadataOf>; evidenceText: string; inventoryText: string }) => Promise<unknown>, model: string) {
   const c = await requireCase(client, caseId);
   const auths = await client.from("engagement_authorizations").select("basis").eq("case_id", caseId);
   if (auths.error) throw new Error("The data-handling record could not be checked, so nothing was sent to the AI.");
@@ -144,20 +145,21 @@ export async function runAssessment(client: Client, caseId: string, generate: (i
   if (ev.error) throw new Error("The evidence could not be loaded, so nothing was sent to the AI.");
   const assembled = assembleEvidence(ev.data as EvidenceRow[]);
   if (!assembled.readableCount) throw new Error("There is no readable evidence yet. Add a source with text before running the assessment.");
+  const readiness = readinessOf(c.readiness), ready = readinessSummary(readiness);
   const prior = await client.from("engagement_assessments").select("version,status,created_at").eq("case_id", caseId).order("version", { ascending: false }).limit(1);
   if (prior.error) throw new Error("Earlier assessments could not be checked, so nothing was sent to the AI.");
   const latest = prior.data?.[0];
   if (latest?.status === "running" && Date.now() - new Date(latest.created_at).getTime() < STALE_RUN_MS) throw new Error("An assessment is already running for this case.");
   const ins = await client.from("engagement_assessments").insert({ case_id: caseId, version: (latest?.version ?? 0) + 1, status: "running",
     evidence_ids: assembled.coverage.sources.filter((s) => s.read).map((s) => s.evidenceId), rubric_version: RUBRIC_VERSION, methodology_version: METHODOLOGY_VERSION,
-    threshold_status: THRESHOLDS.status, model, coverage: assembled.coverage }).select("id,version").single();
+    threshold_status: THRESHOLDS.status, model, coverage: { ...assembled.coverage, readiness: { state: ready.state, label: ready.label, gaps: ready.open.map(itemLine) } } }).select("id,version").single();
   if (ins.error) throw new Error(ins.error.code === "23505" ? "An assessment is already running for this case." : "The assessment could not be started. Nothing was sent to the AI.");
   const settle = async (patch: Record<string, unknown>) => {
     const u = await client.from("engagement_assessments").update(patch).eq("id", ins.data.id).eq("status", "running").select("id").maybeSingle();
     if (u.error || !u.data) throw new Error("The assessment finished but could not be saved. Nothing was recorded; run it again.");
   };
   try {
-    const raw = await generate({ label: c.label, metadata: metadataOf(c.metadata), evidenceText: assembled.text });
+    const raw = await generate({ label: c.label, metadata: metadataOf(c.metadata), evidenceText: assembled.text, inventoryText: inventoryForModel(readiness, ev.data as EvidenceRow[]) });
     const { result, report } = applyGuards(raw, assembled.index);
     await settle({ status: "completed", result, guard_report: report });
     return { id: ins.data.id as string, version: ins.data.version as number, status: "completed" as const, error: null };
@@ -175,6 +177,8 @@ export async function saveReview(client: Client, input: ReviewInput) {
     const a = await client.from("engagement_assessments").select("id,status").eq("id", d.assessmentId).eq("case_id", d.caseId).maybeSingle();
     if (a.error || !a.data || a.data.status !== "completed") throw new Error("That assessment version can't be reviewed.");
   }
+  // Evidence Readiness Gate: a final sign-off needs every open gap settled or a written waiver.
+  if (d.signedOff) { const blocker = signOffBlocker(readinessOf(c.readiness), d.report?.gap_waiver ?? ""); if (blocker) throw new Error(blocker); }
   const r = await client.from("engagement_reviews").insert({ case_id: d.caseId, assessment_id: d.assessmentId, decision: d.decision, overrides: d.overrides, flag_resolutions: d.flagResolutions,
     candidate_feedback: d.candidateFeedback, reviewer_note: d.reviewerNote, evidence_request: d.evidenceRequest, signed_off: d.signedOff, reviewer_name: d.reviewerName, admin_snapshot: adminOf(c.admin_requirements), report: d.report ?? EMPTY_REPORT }).select("id,created_at").single();
   if (r.error) throw new Error("Your review could not be saved. Nothing was changed; try again.");
@@ -190,4 +194,13 @@ export async function downloadOriginal(client: Client, evidenceId: string) {
   let encoded = "";
   for (let i = 0; i < bytes.length; i += 8192) encoded += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return { name: String(r.data.name).split("/").at(-1)!, type: MIME[r.data.format] ?? "application/octet-stream", base64: btoa(encoded) };
+}
+
+/** Saves the reviewer's evidence inventory. It never changes evidence, AI versions or reviews. */
+export async function saveReadiness(client: Client, caseId: string, input: unknown) {
+  const d = readinessSchema.parse({ ...(input as object), updated_at: new Date().toISOString() });
+  await requireCase(client, caseId);
+  const r = await client.from("engagement_cases").update({ readiness: d }).eq("id", caseId).select("id").maybeSingle();
+  if (r.error || !r.data) throw new Error("The evidence inventory could not be saved. Your entries are still here.");
+  return { ok: true };
 }

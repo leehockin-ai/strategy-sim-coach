@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Logo } from "@/components/Shell";
 import { getEngagementCase } from "@/lib/engagement.functions";
 import type { AdminRequirements, CaseMetadata, Coverage, GuardedAssessment, ReviewRow } from "@/lib/engagement-assessment";
+import { reportExtrasFor } from "@/components/EngagementReadiness";
 import { WITHHELD_TEXT, blocksToMarkdown, reportBlocks, type Block, type ReportKind } from "@/lib/engagement-report";
 
 const BTN = "border border-ink px-3 py-1.5 text-sm hover:bg-secondary disabled:opacity-50";
@@ -69,7 +70,7 @@ export function EngagementReportPage({ caseId, kind, version }: { caseId: string
   );
   const c = query.data.case as { id: string; label: string; candidate_ref: string; data_basis: string; metadata: CaseMetadata; admin_requirements: AdminRequirements };
   const review = (query.data.reviews as ReviewRow[]).filter((x) => x.assessment_id === current.id).at(-1) ?? null;
-  const { title, blocks, draft, model } = reportBlocks({ label: c.label, candidateRef: c.candidate_ref, dataBasis: c.data_basis, metadata: c.metadata, admin: c.admin_requirements, version: current.version, rubricVersion: current.rubric_version, model: current.model, createdAt: current.created_at, result: current.result, coverage: current.coverage, guardReport: current.guard_report, review }, kind);
+  const { title, blocks, draft, model } = reportBlocks({ label: c.label, candidateRef: c.candidate_ref, dataBasis: c.data_basis, metadata: c.metadata, admin: c.admin_requirements, version: current.version, rubricVersion: current.rubric_version, model: current.model, createdAt: current.created_at, result: current.result, coverage: current.coverage, guardReport: current.guard_report, review, ...reportExtrasFor(query.data, current.version) }, kind);
   const slug = c.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "case";
   const file = `${kind === "reviewer" ? "internal-reviewer-report" : draft ? "candidate-report-DRAFT" : "candidate-report"}-${slug}-v${current.version}.md`;
   const other: ReportKind = kind === "reviewer" ? "candidate" : "reviewer";
@@ -99,7 +100,7 @@ export function EngagementReportPage({ caseId, kind, version }: { caseId: string
       <article className="report-sheet mx-auto max-w-[900px] px-6 py-8" aria-label={title}>
         <header className="flex flex-wrap items-center justify-between gap-3 pb-3 hairline-b text-xs uppercase tracking-[0.12em]">
           <span className="flex items-center gap-3"><Logo /><span>Coach Compass</span></span>
-          <span>{kind === "reviewer" ? "Internal · reviewers only" : draft ? "Candidate report · draft" : "Candidate report"}</span>
+          <span>{kind === "reviewer" ? "Internal · reviewers only" : draft ? "Coaching & Development Review · draft" : "Coaching & Development Review"}</span>
         </header>
         <ReportBlocks blocks={blocks} />
       </article>

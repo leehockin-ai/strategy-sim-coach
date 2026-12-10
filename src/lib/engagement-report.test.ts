@@ -29,7 +29,7 @@ describe("two report packages from one record", () => {
       const text = md(overridden, kind);
       expect(text).toContain(`${STATUS_LABEL.partly_demonstrated} (Reviewer's reading)`);
       expect(text).toContain("Development opportunity — Guided coaching permits teaching");
-      expect(text).toContain("Certified with development priorities");
+      expect(text).toContain("Certified Strategyzer Coach (with development priorities)");
     }
   });
   it("keeps the AI reading visible beside the reviewer override instead of overwriting it", () => {
@@ -65,7 +65,7 @@ describe("two report packages from one record", () => {
     expect(reportBlocks(input(null), "candidate").draft).toBe(true);
     const proposed = review({ outcome: "certified_with_priorities", stage: "proposed", validator: "Nico" });
     expect(reportBlocks(input(proposed), "candidate").draft).toBe(true);
-    expect(md(proposed, "candidate")).toContain("PROPOSED — not a decision: Certified with development priorities. Proposed by Lee on 2026-12-10; it must be validated by Nico");
+    expect(md(proposed, "candidate")).toContain("PROPOSED — not a decision: Certified Strategyzer Coach (with development priorities). Proposed by Lee on 2026-12-10; it must be validated by Nico");
     expect(md(proposed, "candidate")).toContain("DRAFT — NOT APPROVED");
     const signed = review({ outcome: "certified" }, { signed_off: true, decision: "approve" });
     expect(reportBlocks(input(signed), "candidate").draft).toBe(true);

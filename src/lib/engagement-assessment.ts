@@ -31,7 +31,8 @@ export const INPUT_BUDGET_CHARS = 200_000;
 export const segmentId = (seq: number, n: number) => `E${seq}.${n}`;
 export type IndexedSegment = { id: string; evidenceId: string; seq: number; name: string; sourceClass: SourceClass; locator: string; text: string };
 export type CoverageSource = { evidenceId: string; seq: number; name: string; sourceClass: SourceClass; read: boolean; segmentsTotal: number; segmentsIncluded: number; charsIncluded: number; reason: string };
-export type Coverage = { sources: CoverageSource[]; totalChars: number; budget: number; truncated: boolean };
+/** `readiness` is a snapshot of the evidence inventory at the moment a version was run. */
+export type Coverage = { sources: CoverageSource[]; totalChars: number; budget: number; truncated: boolean; readiness?: { state: string; label: string; gaps: string[] } };
 
 /** Build the bounded model input and an index used to verify every citation afterwards. */
 export function assembleEvidence(rows: EvidenceRow[], budget = INPUT_BUDGET_CHARS) {
@@ -93,6 +94,14 @@ const LEVELS = ["low", "medium", "high"] as const;
 export type Level = (typeof LEVELS)[number];
 
 const cite = z.object({ segment_id: z.string(), quote: z.string() });
+// The candidate-facing development review. Every item must rest on a verified quote; see applyGuards.
+export const DEV_KINDS = { strength: "A strength to keep", opportunity: "An opportunity to grow" } as const;
+export const DEV_PATTERNS = { repeated: "Seen more than once", isolated: "Seen once in the evidence" } as const;
+const devItem = z.object({
+  kind: z.enum(["strength", "opportunity"]), title: z.string(), pattern: z.enum(["repeated", "isolated"]), what_stood_out: z.string(), moment: z.string(),
+  citations: z.array(cite), counterexamples: z.array(cite), counterexample_note: z.string(), for_your_consideration: z.string(), something_to_try: z.string(), keep_going: z.string(),
+});
+const devReview = z.object({ opening: z.string(), items: z.array(devItem), closing: z.string() });
 const critCite = cite.extend({ about: z.enum(["coach_behavior", "team_outcome"]), stance: z.enum(["supports", "contradicts"]) });
 export const rawAssessmentSchema = z.object({
   brief: z.object({ headline: z.string(), engagement_summary: z.string(), what_the_evidence_shows: z.string(), what_it_cannot_show: z.string() }),
@@ -107,6 +116,8 @@ export const rawAssessmentSchema = z.object({
   provisional_recommendation: z.object({ value: z.enum(RECOMMENDATIONS), rationale: z.string() }),
   overall_confidence: z.object({ level: z.enum(LEVELS), rationale: z.string() }),
   candidate_feedback_draft: z.string(),
+  // Optional when reading: versions produced before the development review existed don't have it.
+  development_review: devReview.optional(),
 });
 export type RawAssessment = z.infer<typeof rawAssessmentSchema>;
 
@@ -128,6 +139,8 @@ export function assessmentJsonSchema() {
     provisional_recommendation: obj({ value: en(RECOMMENDATIONS), rationale: str }),
     overall_confidence: obj({ level: en(LEVELS), rationale: str }),
     candidate_feedback_draft: str,
+    development_review: obj({ opening: str, closing: str, items: arr(obj({ kind: en(["strength", "opportunity"]), title: str, pattern: en(["repeated", "isolated"]), what_stood_out: str, moment: str,
+      citations: arr(c), counterexamples: arr(c), counterexample_note: str, for_your_consideration: str, something_to_try: str, keep_going: str })) }),
   });
 }
 
@@ -138,8 +151,10 @@ export type GuardedCriterion = {
   key: CriterionKey; label: string; status: Status; ai_status: Status; coach_behavior: string; team_outcome: string; missing_evidence: string;
   confidence: Level; confidence_rationale: string; citations: CriterionCitation[]; bases: Basis[]; guard_notes: string[];
 };
-export type FlagKind = "weakness" | "low_confidence" | "self_report_only" | "unclassified_source" | "no_verified_quote" | "artifact_only" | "quotes_dropped" | "contradiction" | "conflicting_quote" | "not_returned" | "recommendation_adjusted";
+export type FlagKind = "weakness" | "low_confidence" | "self_report_only" | "unclassified_source" | "no_verified_quote" | "artifact_only" | "quotes_dropped" | "contradiction" | "conflicting_quote" | "not_returned" | "recommendation_adjusted" | "development_unanchored";
 export type Flag = { id: string; kind: FlagKind; criterionKey: CriterionKey | null; text: string };
+export type DevelopmentItem = { kind: "strength" | "opportunity"; title: string; pattern: "repeated" | "isolated"; what_stood_out: string; moment: string; citations: Citation[]; counterexamples: Citation[]; counterexample_note: string; for_your_consideration: string; something_to_try: string; keep_going: string; self_report_only: boolean };
+export type DevelopmentReview = { opening: string; items: DevelopmentItem[]; closing: string };
 export type GuardedAssessment = {
   brief: RawAssessment["brief"]; criteria: GuardedCriterion[];
   contradictions: Array<{ description: string; criterion_keys: CriterionKey[]; citations: Citation[] }>;
@@ -149,6 +164,7 @@ export type GuardedAssessment = {
   provisional_recommendation: { value: Recommendation; ai_value: Recommendation; rationale: string };
   overall_confidence: { level: Level; rationale: string };
   candidate_feedback_draft: string;
+  development_review?: DevelopmentReview;
   flags: Flag[];
 };
 export type GuardReport = { citations_checked: number; citations_verified: number; citations_dropped: number; downgraded: string[]; recommendation_adjusted: boolean };
@@ -225,13 +241,32 @@ export function applyGuards(input: unknown, index: Map<string, IndexedSegment>):
   const growth_feedback = raw.growth_feedback.map((g) => ({ observation: g.observation, suggestion: g.suggestion, citations: check(g.citations).kept as Citation[] }));
   const follow_up_questions = raw.follow_up_questions.filter((q) => isKey(q.criterion_key)).map((q) => ({ ...q, criterion_key: q.criterion_key as CriterionKey }));
 
+  // Development review: an item survives only if a quote for its moment is really in the sources.
+  // "Repeated" needs verified quotes from at least two different passages; otherwise it is one moment.
+  let development_review: DevelopmentReview | undefined;
+  if (raw.development_review) {
+    let unanchored = 0, narrowed = 0;
+    const items: DevelopmentItem[] = [];
+    for (const it of raw.development_review.items) {
+      const citations = check(it.citations).kept as Citation[];
+      if (!citations.length) { unanchored++; continue; }
+      const counterexamples = check(it.counterexamples).kept as Citation[];
+      const repeated = it.pattern === "repeated" && new Set(citations.map((c) => c.segment_id)).size >= 2;
+      if (it.pattern === "repeated" && !repeated) narrowed++;
+      items.push({ ...it, citations, counterexamples, counterexample_note: counterexamples.length ? it.counterexample_note : "", pattern: repeated ? "repeated" : "isolated", self_report_only: citations.every((c) => SOURCE_CLASSES[c.sourceClass].basis === "self_report") });
+    }
+    if (unanchored) flag("development_unanchored", null, `${unanchored} development point${unanchored === 1 ? "" : "s"} drafted by the AI had no quote that could be found in the sources and ${unanchored === 1 ? "was" : "were"} removed.`);
+    if (narrowed) flag("development_unanchored", null, `${narrowed} development point${narrowed === 1 ? " was" : "s were"} described as repeated but only one passage could be verified, so ${narrowed === 1 ? "it is" : "they are"} shown as seen once.`, ":pattern");
+    development_review = { opening: raw.development_review.opening, items, closing: raw.development_review.closing };
+  }
+
   // Logical consistency only — no numeric threshold is applied anywhere.
   let value: Recommendation = raw.provisional_recommendation.value;
   if (criteria.every((c) => c.status === "not_assessable")) value = "more_evidence_needed";
   else if (value === "evidence_supports_competence" && (report.downgraded.length > 0 || criteria.some((c) => c.status === "weakness_demonstrated"))) value = "mixed_reviewer_judgment_needed";
   if (value !== raw.provisional_recommendation.value) { report.recommendation_adjusted = true; flag("recommendation_adjusted", null, `The AI suggested "${RECOMMENDATION_LABEL[raw.provisional_recommendation.value]}". After checking its quotes this was changed to "${RECOMMENDATION_LABEL[value]}".`); }
 
-  return { report, result: { brief: raw.brief, criteria, contradictions, strengths, growth_feedback, follow_up_questions, provisional_recommendation: { value, ai_value: raw.provisional_recommendation.value, rationale: raw.provisional_recommendation.rationale }, overall_confidence: raw.overall_confidence, candidate_feedback_draft: raw.candidate_feedback_draft, flags } };
+  return { report, result: { brief: raw.brief, criteria, contradictions, strengths, growth_feedback, follow_up_questions, provisional_recommendation: { value, ai_value: raw.provisional_recommendation.value, rationale: raw.provisional_recommendation.rationale }, overall_confidence: raw.overall_confidence, candidate_feedback_draft: raw.candidate_feedback_draft, ...(development_review ? { development_review } : {}), flags } };
 }
 
 // ── Access to the external model ───────────────────────────────────────────────────────────
@@ -257,7 +292,9 @@ export const overrideSchema = z.object({ status: z.enum(STATUSES), note: z.strin
 // ── Reviewer-authored report details: outcome, finding severity, scope, redactions ─────────
 // Human-entered only. A rating says what the evidence shows; severity is a separate judgement
 // that only a reviewer makes. Nothing here is computed, and no outcome is ever set automatically.
-export const OUTCOMES = { undecided: "No outcome recorded yet", certified: "Certified", certified_with_priorities: "Certified with development priorities", additional_evidence: "Additional evidence required", not_yet_certified: "Not yet certified" } as const;
+export const OUTCOMES = { undecided: "No outcome recorded yet", certified: "Certified Strategyzer Coach", certified_with_priorities: "Certified Strategyzer Coach (with development priorities)", additional_evidence: "Additional evidence required", not_yet_certified: "Further development before certification" } as const;
+/** Offered to reviewers. "With development priorities" is kept only so earlier saved reviews still read correctly: every certified coach now receives development feedback. */
+export const OUTCOME_CHOICES: Outcome[] = ["undecided", "certified", "additional_evidence", "not_yet_certified"];
 export type Outcome = keyof typeof OUTCOMES;
 export const OUTCOME_KEYS = Object.keys(OUTCOMES) as [Outcome, ...Outcome[]];
 export const SEVERITIES = { development_opportunity: "Development opportunity", clarification_needed: "Clarification needed", potential_blocker: "Potential accreditation blocker" } as const;
@@ -269,9 +306,11 @@ export const reportSchema = z.object({
   findings: z.record(z.enum(CRITERION_KEYS as [CriterionKey, ...CriterionKey[]]), z.object({ severity: z.enum(SEVERITY_KEYS), note: z.string().trim().max(2000) }).strict()),
   redactions: z.record(z.string().max(160), z.object({ reason: z.string().trim().max(300) }).strict()),
   candidate_approved: z.boolean(),
+  /** Why the outcome can be decided although evidence gaps are open. Required for sign-off; see engagement-readiness.ts. */
+  gap_waiver: z.string().max(4000),
 }).strict();
 export type ReportExtras = z.infer<typeof reportSchema>;
-export const EMPTY_REPORT: ReportExtras = { outcome: "undecided", stage: "final", validator: "", scope: "", rationale: "", next_steps: "", findings: {}, redactions: {}, candidate_approved: false };
+export const EMPTY_REPORT: ReportExtras = { outcome: "undecided", stage: "final", validator: "", scope: "", rationale: "", next_steps: "", findings: {}, redactions: {}, candidate_approved: false, gap_waiver: "" };
 export function reportOf(value: unknown): ReportExtras { const p = reportSchema.safeParse({ ...EMPTY_REPORT, ...(value && typeof value === "object" ? value : {}) }); return p.success ? p.data : EMPTY_REPORT; }
 /** Stable key for one verified excerpt, so a redaction follows it wherever it is quoted. */
 export const citationKey = (c: { segment_id: string; quote: string }) => `${c.segment_id}#${contentHash(normalizeQuote(c.quote))}`;

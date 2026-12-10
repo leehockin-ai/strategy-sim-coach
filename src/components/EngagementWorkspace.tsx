@@ -9,12 +9,14 @@ import {
   runEngagementAssessment, saveEngagementReview, setEngagementEvidenceExcluded, updateEngagementCase,
 } from "@/lib/engagement.functions";
 import {
-  ADMIN_STATUS_LABEL, AUTHORIZATION_STATEMENT, DECISIONS, EMPTY_REPORT, OUTCOMES, OUTCOME_KEYS, RECOMMENDATION_LABEL, SEVERITIES, SEVERITY_KEYS, SOURCE_CLASSES, SOURCE_CLASS_KEYS, STATUSES, STATUS_LABEL,
+  ADMIN_STATUS_LABEL, AUTHORIZATION_STATEMENT, DECISIONS, EMPTY_REPORT, OUTCOMES, OUTCOME_CHOICES, RECOMMENDATION_LABEL, SEVERITIES, SEVERITY_KEYS, SOURCE_CLASSES, SOURCE_CLASS_KEYS, STATUSES, STATUS_LABEL,
   adminSummary, carriedOverrides, decisionFor, evidenceRequestDraft, openFlags, reportOf, reviewBriefMarkdown, segmentId,
   type AdminRequirements, type CaseMetadata, type Citation, type Coverage, type Decision, type EvidenceRow, type Flag,
   type GuardedAssessment, type GuardedCriterion, type ReportExtras, type ReviewRow, type Severity, type SourceClass, type Status,
 } from "@/lib/engagement-assessment";
 import { blocksToMarkdown, candidateCitations, reportBlocks } from "@/lib/engagement-report";
+import { signOffBlocker, type Readiness } from "@/lib/engagement-readiness";
+import { DevelopmentDraft, ReadinessPanel, VersionComparison, reportExtrasFor } from "@/components/EngagementReadiness";
 
 const FIELD = "mt-1 w-full border border-ink bg-paper px-2 py-1.5 text-sm";
 const BTN = "border border-ink px-3 py-1.5 text-sm hover:bg-secondary disabled:opacity-50";
@@ -74,7 +76,7 @@ export function EngagementWorkspace({ caseId }: { caseId: string }) {
 }
 
 function Workspace({ data, refresh }: { data: CaseData; refresh: () => Promise<void> }) {
-  const c = data.case as { id: string; label: string; candidate_ref: string; data_basis: "synthetic" | "real"; metadata: CaseMetadata; admin_requirements: AdminRequirements };
+  const c = data.case as { id: string; label: string; candidate_ref: string; data_basis: "synthetic" | "real"; metadata: CaseMetadata; admin_requirements: AdminRequirements; readiness: Readiness };
   const evidence = data.evidence as EvidenceRow[];
   const assessments = data.assessments as Array<{ id: string; version: number; status: string; created_at: string; model: string; rubric_version: string; evidence_ids: string[]; coverage: Coverage; result: GuardedAssessment | null; guard_report: { citations_checked: number; citations_verified: number; citations_dropped: number } | null; error: string | null }>;
   const reviews = data.reviews as ReviewRow[];
@@ -107,6 +109,7 @@ function Workspace({ data, refresh }: { data: CaseData; refresh: () => Promise<v
       <div className="mx-auto max-w-[1200px] px-6 md:px-10 py-8 space-y-8">
         <RubricStatus data={data} />
         <EvidencePanel data={data} evidence={evidence} refresh={refresh} defaultOpen={!current} />
+        <ReadinessPanel caseId={c.id} readiness={c.readiness} evidence={evidence} assessments={assessments} refresh={refresh} />
         <DetailsPanel c={c} refresh={refresh} />
         <RunPanel data={data} lastRun={lastRun} hasCompleted={completed.length > 0} newSince={newSince} refresh={refresh} />
         {completed.length > 0 && current?.result && (
@@ -119,7 +122,8 @@ function Workspace({ data, refresh }: { data: CaseData; refresh: () => Promise<v
               </label>
               <span className="text-xs text-muted-foreground">Every version is kept. Earlier AI output and your earlier reviews are never overwritten.</span>
             </div>
-            <ReviewArea key={current.id} c={c} current={current as any} reviews={reviews} assessments={assessments} segments={segments} refresh={refresh} />
+            <VersionComparison previous={reportExtrasFor(data, current.version).previous} current={{ version: current.version, result: current.result, evidenceSeqs: current.coverage.sources.filter((s) => s.read).map((s) => s.seq) }} />
+            <ReviewArea key={current.id} c={c} current={current as any} reviews={reviews} assessments={assessments} segments={segments} refresh={refresh} extras={reportExtrasFor(data, current.version)} />
           </>
         )}
         {!completed.length && <ManualReview c={c} reviews={reviews} refresh={refresh} />}
@@ -398,7 +402,8 @@ export function reviewLabel(x: { decision: string; signed_off: boolean; report?:
   return `${OUTCOMES[rep.outcome]}${rep.stage === "proposed" ? " · proposed, not a decision" : x.signed_off ? " · signed off" : " · not signed off"}`;
 }
 
-function ReviewArea({ c, current, reviews, assessments, segments, refresh }: {
+function ReviewArea({ c, current, reviews, assessments, segments, refresh, extras }: {
+  extras: ReturnType<typeof reportExtrasFor>;
   c: { id: string; label: string; candidate_ref: string; data_basis: string; metadata: CaseMetadata; admin_requirements: AdminRequirements };
   current: { id: string; version: number; created_at: string; model: string; rubric_version: string; coverage: Coverage; result: GuardedAssessment; guard_report: { citations_checked: number; citations_verified: number; citations_dropped: number } | null };
   reviews: ReviewRow[]; assessments: Array<{ id: string; version: number }>; segments: Map<string, { text: string; locator: string; row: EvidenceRow }>; refresh: () => Promise<void>;
@@ -463,8 +468,10 @@ function ReviewArea({ c, current, reviews, assessments, segments, refresh }: {
   const toggleRedaction = (key: string) => { const next = { ...rep.redactions }; if (next[key]) delete next[key]; else next[key] = { reason: "Client-sensitive" }; setReport({ redactions: next }); };
   const canSign = rep.outcome !== "undecided" && rep.stage === "final";
   const savedReport = reportOf(mine?.report);
-  const reportInput = { label: c.label, candidateRef: c.candidate_ref, dataBasis: c.data_basis, metadata: c.metadata, admin: c.admin_requirements, version: current.version, rubricVersion: current.rubric_version, model: current.model, createdAt: current.created_at, result: r, coverage: current.coverage, guardReport: current.guard_report, review: mine };
-  const signoffError = form.signedOff && !form.reviewerName.trim() ? "Add your name to sign off." : rep.outcome === "additional_evidence" && rep.stage === "final" && !form.evidenceRequest.trim() ? "Say what evidence you are requesting." : Object.values(rep.findings).some((f) => f?.severity === "potential_blocker" && !f.note.trim()) ? "Say why a finding could be an accreditation blocker." : null;
+  const reportInput = { label: c.label, candidateRef: c.candidate_ref, dataBasis: c.data_basis, metadata: c.metadata, admin: c.admin_requirements, version: current.version, rubricVersion: current.rubric_version, model: current.model, createdAt: current.created_at, result: r, coverage: current.coverage, guardReport: current.guard_report, review: mine, ...extras };
+  const gateBlocker = form.signedOff ? signOffBlocker(extras.readiness, rep.gap_waiver) : null;
+  const gateNow = signOffBlocker(extras.readiness, "");
+  const signoffError = gateBlocker ? gateBlocker : form.signedOff && !form.reviewerName.trim() ? "Add your name to sign off." : rep.outcome === "additional_evidence" && rep.stage === "final" && !form.evidenceRequest.trim() ? "Say what evidence you are requesting." : Object.values(rep.findings).some((f) => f?.severity === "potential_blocker" && !f.note.trim()) ? "Say why a finding could be an accreditation blocker." : null;
 
   return (
     <div className="space-y-8">
@@ -558,6 +565,8 @@ function ReviewArea({ c, current, reviews, assessments, segments, refresh }: {
         </div>
       </section>
 
+      <DevelopmentDraft review={r.development_review} />
+
       <section className="border border-ink p-5 space-y-4" aria-label="Your review">
         <h2 className={H2}>Your review</h2>
         <div className="grid gap-5 md:grid-cols-2">
@@ -595,9 +604,16 @@ function ReviewArea({ c, current, reviews, assessments, segments, refresh }: {
           <fieldset className="text-sm space-y-1.5">
             <legend className="font-medium mb-1">Outcome — your decision on engagement competence</legend>
             <p className="text-xs text-muted-foreground">Only you decide this. Nothing is chosen automatically and no pass mark exists. A weakness in the evidence is not an automatic "not yet".</p>
-            {OUTCOME_KEYS.map((o) => <label key={o} className="flex gap-2 items-start"><input type="radio" name={`outcome-${current.id}`} checked={rep.outcome === o} onChange={() => setReport({ outcome: o })} className="mt-1" /><span>{OUTCOMES[o]}</span></label>)}
+            {OUTCOME_CHOICES.concat(rep.outcome === "certified_with_priorities" ? ["certified_with_priorities"] : []).map((o) => <label key={o} className="flex gap-2 items-start"><input type="radio" name={`outcome-${current.id}`} checked={rep.outcome === o} onChange={() => setReport({ outcome: o })} className="mt-1" /><span>{OUTCOMES[o]}</span></label>)}
             <label className="flex gap-2 items-start pt-2"><input type="checkbox" checked={rep.stage === "proposed"} onChange={(e) => setReport({ stage: e.target.checked ? "proposed" : "final" })} className="mt-1" /><span>This is a proposal for another reviewer to validate. It is not a decision and cannot be signed off.</span></label>
             {rep.stage === "proposed" && <label className="block">Who must validate it<input value={rep.validator} onChange={(e) => setReport({ validator: e.target.value })} maxLength={120} className={FIELD} /></label>}
+            <p className="text-xs text-muted-foreground">Development feedback goes to every coach, including every certified coach. It is not a separate outcome.</p>
+            {gateNow && <div className="border border-ink p-3 bg-secondary space-y-2">
+              <p><strong>Evidence gate:</strong> {gateNow}</p>
+              <label className="block">Waiver for open evidence gaps <span className="text-muted-foreground">(internal report only; needed before a final sign-off)</span>
+                <textarea value={rep.gap_waiver} onChange={(e) => setReport({ gap_waiver: e.target.value })} rows={3} maxLength={4000} className={FIELD} />
+              </label>
+            </div>}
             <label className="block pt-2">Your name<input value={form.reviewerName} onChange={(e) => update({ reviewerName: e.target.value })} maxLength={120} className={FIELD} /></label>
             <label className="flex gap-2 items-start pt-1"><input type="checkbox" checked={form.signedOff} disabled={!canSign} onChange={(e) => update({ signedOff: e.target.checked, report: { ...rep, candidate_approved: e.target.checked && rep.candidate_approved } })} className="mt-1" /><span>Sign off this outcome. This records that I reviewed the evidence and decided this outcome for engagement competence. Administrative completion is recorded separately, and nothing is issued or sent.</span></label>
             <label className="flex gap-2 items-start"><input type="checkbox" checked={rep.candidate_approved} disabled={!form.signedOff} onChange={(e) => setReport({ candidate_approved: e.target.checked })} className="mt-1" /><span>Approve the candidate report. This removes its draft watermark. It is still only downloaded by a reviewer; nothing is sent.</span></label>

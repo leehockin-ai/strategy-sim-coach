@@ -85,3 +85,11 @@ export const downloadEngagementEvidence = createServerFn({ method: "POST" }).mid
   const { downloadOriginal } = await import("./engagement.server");
   return downloadOriginal(client, data.evidenceId);
 });
+
+export const saveEngagementReadiness = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ caseId: z.string().uuid(), readiness: z.record(z.string(), z.unknown()) }).strict().parse(d))
+  .handler(async ({ data, context }) => {
+    const client = await guard(context);
+    const { saveReadiness } = await import("./engagement.server");
+    return saveReadiness(client, data.caseId, data.readiness);
+  });
