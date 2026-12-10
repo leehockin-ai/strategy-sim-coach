@@ -14,6 +14,8 @@ import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AuthenticatedReviewerRouteImport } from './routes/_authenticated.reviewer'
 import { Route as AuthenticatedScenariosRouteImport } from './routes/_authenticated.scenarios'
+import { Route as AuthenticatedEngagementsIndexRouteImport } from './routes/_authenticated.engagements.index'
+import { Route as AuthenticatedEngagementsCaseIdRouteImport } from './routes/_authenticated.engagements.$caseId'
 import { Route as AuthenticatedSessionsIndexRouteImport } from './routes/_authenticated.sessions.index'
 import { Route as AuthenticatedSessionsSessionIdRouteImport } from './routes/_authenticated.sessions.$sessionId'
 import { Route as AuthenticatedSessionsSessionIdActivitiesRouteImport } from './routes/_authenticated.sessions.$sessionId_.activities'
@@ -44,6 +46,18 @@ const AuthenticatedScenariosRoute = AuthenticatedScenariosRouteImport.update({
   path: '/scenarios',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedEngagementsIndexRoute =
+  AuthenticatedEngagementsIndexRouteImport.update({
+    id: '/engagements/',
+    path: '/engagements/',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedEngagementsCaseIdRoute =
+  AuthenticatedEngagementsCaseIdRouteImport.update({
+    id: '/engagements/$caseId',
+    path: '/engagements/$caseId',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedSessionsIndexRoute =
   AuthenticatedSessionsIndexRouteImport.update({
     id: '/sessions/',
@@ -80,7 +94,9 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/reviewer': typeof AuthenticatedReviewerRoute
   '/scenarios': typeof AuthenticatedScenariosRoute
+  '/engagements/$caseId': typeof AuthenticatedEngagementsCaseIdRoute
   '/sessions/$sessionId': typeof AuthenticatedSessionsSessionIdRoute
+  '/engagements/': typeof AuthenticatedEngagementsIndexRoute
   '/sessions/': typeof AuthenticatedSessionsIndexRoute
   '/sessions/$sessionId/activities': typeof AuthenticatedSessionsSessionIdActivitiesRoute
   '/sessions/$sessionId/report': typeof AuthenticatedSessionsSessionIdReportRoute
@@ -91,7 +107,9 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/reviewer': typeof AuthenticatedReviewerRoute
   '/scenarios': typeof AuthenticatedScenariosRoute
+  '/engagements/$caseId': typeof AuthenticatedEngagementsCaseIdRoute
   '/sessions/$sessionId': typeof AuthenticatedSessionsSessionIdRoute
+  '/engagements': typeof AuthenticatedEngagementsIndexRoute
   '/sessions': typeof AuthenticatedSessionsIndexRoute
   '/sessions/$sessionId/activities': typeof AuthenticatedSessionsSessionIdActivitiesRoute
   '/sessions/$sessionId/report': typeof AuthenticatedSessionsSessionIdReportRoute
@@ -104,7 +122,9 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/_authenticated/reviewer': typeof AuthenticatedReviewerRoute
   '/_authenticated/scenarios': typeof AuthenticatedScenariosRoute
+  '/_authenticated/engagements/$caseId': typeof AuthenticatedEngagementsCaseIdRoute
   '/_authenticated/sessions/$sessionId': typeof AuthenticatedSessionsSessionIdRoute
+  '/_authenticated/engagements/': typeof AuthenticatedEngagementsIndexRoute
   '/_authenticated/sessions/': typeof AuthenticatedSessionsIndexRoute
   '/_authenticated/sessions/$sessionId_/activities': typeof AuthenticatedSessionsSessionIdActivitiesRoute
   '/_authenticated/sessions/$sessionId_/report': typeof AuthenticatedSessionsSessionIdReportRoute
@@ -117,7 +137,9 @@ export interface FileRouteTypes {
     | '/login'
     | '/reviewer'
     | '/scenarios'
+    | '/engagements/$caseId'
     | '/sessions/$sessionId'
+    | '/engagements/'
     | '/sessions/'
     | '/sessions/$sessionId/activities'
     | '/sessions/$sessionId/report'
@@ -128,7 +150,9 @@ export interface FileRouteTypes {
     | '/login'
     | '/reviewer'
     | '/scenarios'
+    | '/engagements/$caseId'
     | '/sessions/$sessionId'
+    | '/engagements'
     | '/sessions'
     | '/sessions/$sessionId/activities'
     | '/sessions/$sessionId/report'
@@ -140,7 +164,9 @@ export interface FileRouteTypes {
     | '/login'
     | '/_authenticated/reviewer'
     | '/_authenticated/scenarios'
+    | '/_authenticated/engagements/$caseId'
     | '/_authenticated/sessions/$sessionId'
+    | '/_authenticated/engagements/'
     | '/_authenticated/sessions/'
     | '/_authenticated/sessions/$sessionId_/activities'
     | '/_authenticated/sessions/$sessionId_/report'
@@ -191,6 +217,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedScenariosRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/engagements/': {
+      id: '/_authenticated/engagements/'
+      path: '/engagements'
+      fullPath: '/engagements/'
+      preLoaderRoute: typeof AuthenticatedEngagementsIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/engagements/$caseId': {
+      id: '/_authenticated/engagements/$caseId'
+      path: '/engagements/$caseId'
+      fullPath: '/engagements/$caseId'
+      preLoaderRoute: typeof AuthenticatedEngagementsCaseIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/sessions/': {
       id: '/_authenticated/sessions/'
       path: '/sessions'
@@ -232,7 +272,9 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedRouteChildren {
   AuthenticatedReviewerRoute: typeof AuthenticatedReviewerRoute
   AuthenticatedScenariosRoute: typeof AuthenticatedScenariosRoute
+  AuthenticatedEngagementsCaseIdRoute: typeof AuthenticatedEngagementsCaseIdRoute
   AuthenticatedSessionsSessionIdRoute: typeof AuthenticatedSessionsSessionIdRoute
+  AuthenticatedEngagementsIndexRoute: typeof AuthenticatedEngagementsIndexRoute
   AuthenticatedSessionsIndexRoute: typeof AuthenticatedSessionsIndexRoute
   AuthenticatedSessionsSessionIdActivitiesRoute: typeof AuthenticatedSessionsSessionIdActivitiesRoute
   AuthenticatedSessionsSessionIdReportRoute: typeof AuthenticatedSessionsSessionIdReportRoute
@@ -241,7 +283,9 @@ interface AuthenticatedRouteChildren {
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedReviewerRoute: AuthenticatedReviewerRoute,
   AuthenticatedScenariosRoute: AuthenticatedScenariosRoute,
+  AuthenticatedEngagementsCaseIdRoute: AuthenticatedEngagementsCaseIdRoute,
   AuthenticatedSessionsSessionIdRoute: AuthenticatedSessionsSessionIdRoute,
+  AuthenticatedEngagementsIndexRoute: AuthenticatedEngagementsIndexRoute,
   AuthenticatedSessionsIndexRoute: AuthenticatedSessionsIndexRoute,
   AuthenticatedSessionsSessionIdActivitiesRoute:
     AuthenticatedSessionsSessionIdActivitiesRoute,

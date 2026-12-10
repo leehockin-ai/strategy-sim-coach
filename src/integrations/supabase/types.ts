@@ -7,11 +7,6 @@ export type Json =
   | Json[]
 
 export type Database = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
-  __InternalSupabase: {
-    PostgrestVersion: "14.5"
-  }
   public: {
     Tables: {
       activity_artifact_history: {
@@ -612,6 +607,289 @@ export type Database = {
             columns: ["scenario_id"]
             isOneToOne: false
             referencedRelation: "scenarios"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      engagement_assessments: {
+        Row: {
+          case_id: string
+          completed_at: string | null
+          coverage: Json
+          created_at: string
+          created_by: string
+          error: string | null
+          evidence_ids: string[]
+          guard_report: Json | null
+          id: string
+          methodology_version: string
+          model: string
+          result: Json | null
+          rubric_version: string
+          status: string
+          threshold_status: string
+          version: number
+        }
+        Insert: {
+          case_id: string
+          completed_at?: string | null
+          coverage?: Json
+          created_at?: string
+          created_by?: string
+          error?: string | null
+          evidence_ids?: string[]
+          guard_report?: Json | null
+          id?: string
+          methodology_version: string
+          model: string
+          result?: Json | null
+          rubric_version: string
+          status?: string
+          threshold_status: string
+          version: number
+        }
+        Update: {
+          case_id?: string
+          completed_at?: string | null
+          coverage?: Json
+          created_at?: string
+          created_by?: string
+          error?: string | null
+          evidence_ids?: string[]
+          guard_report?: Json | null
+          id?: string
+          methodology_version?: string
+          model?: string
+          result?: Json | null
+          rubric_version?: string
+          status?: string
+          threshold_status?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "engagement_assessments_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "engagement_cases"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      engagement_authorizations: {
+        Row: {
+          attested_at: string
+          attested_by: string
+          basis: string
+          case_id: string
+          id: string
+          statement: string
+        }
+        Insert: {
+          attested_at?: string
+          attested_by?: string
+          basis: string
+          case_id: string
+          id?: string
+          statement: string
+        }
+        Update: {
+          attested_at?: string
+          attested_by?: string
+          basis?: string
+          case_id?: string
+          id?: string
+          statement?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "engagement_authorizations_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "engagement_cases"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      engagement_cases: {
+        Row: {
+          admin_requirements: Json
+          candidate_ref: string
+          created_at: string
+          created_by: string
+          data_basis: string
+          id: string
+          label: string
+          metadata: Json
+          updated_at: string
+        }
+        Insert: {
+          admin_requirements?: Json
+          candidate_ref?: string
+          created_at?: string
+          created_by?: string
+          data_basis: string
+          id?: string
+          label: string
+          metadata?: Json
+          updated_at?: string
+        }
+        Update: {
+          admin_requirements?: Json
+          candidate_ref?: string
+          created_at?: string
+          created_by?: string
+          data_basis?: string
+          id?: string
+          label?: string
+          metadata?: Json
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      engagement_evidence: {
+        Row: {
+          case_id: string
+          created_at: string
+          created_by: string
+          excluded_at: string | null
+          excluded_reason: string | null
+          extraction_note: string
+          extraction_status: string
+          format: string
+          id: string
+          kind: string
+          name: string
+          parent_id: string | null
+          segments: Json
+          seq: number
+          sha256: string
+          size_bytes: number
+          source_class: string
+          storage_path: string | null
+          truncated: boolean
+        }
+        Insert: {
+          case_id: string
+          created_at?: string
+          created_by?: string
+          excluded_at?: string | null
+          excluded_reason?: string | null
+          extraction_note?: string
+          extraction_status: string
+          format: string
+          id?: string
+          kind: string
+          name: string
+          parent_id?: string | null
+          segments?: Json
+          seq: number
+          sha256: string
+          size_bytes: number
+          source_class: string
+          storage_path?: string | null
+          truncated?: boolean
+        }
+        Update: {
+          case_id?: string
+          created_at?: string
+          created_by?: string
+          excluded_at?: string | null
+          excluded_reason?: string | null
+          extraction_note?: string
+          extraction_status?: string
+          format?: string
+          id?: string
+          kind?: string
+          name?: string
+          parent_id?: string | null
+          segments?: Json
+          seq?: number
+          sha256?: string
+          size_bytes?: number
+          source_class?: string
+          storage_path?: string | null
+          truncated?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "engagement_evidence_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "engagement_cases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "engagement_evidence_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "engagement_evidence"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      engagement_reviews: {
+        Row: {
+          admin_snapshot: Json
+          assessment_id: string | null
+          candidate_feedback: string
+          case_id: string
+          created_at: string
+          decision: string
+          evidence_request: string
+          flag_resolutions: Json
+          id: string
+          overrides: Json
+          reviewer_id: string
+          reviewer_name: string
+          reviewer_note: string
+          signed_off: boolean
+        }
+        Insert: {
+          admin_snapshot?: Json
+          assessment_id?: string | null
+          candidate_feedback?: string
+          case_id: string
+          created_at?: string
+          decision: string
+          evidence_request?: string
+          flag_resolutions?: Json
+          id?: string
+          overrides?: Json
+          reviewer_id?: string
+          reviewer_name?: string
+          reviewer_note?: string
+          signed_off?: boolean
+        }
+        Update: {
+          admin_snapshot?: Json
+          assessment_id?: string | null
+          candidate_feedback?: string
+          case_id?: string
+          created_at?: string
+          decision?: string
+          evidence_request?: string
+          flag_resolutions?: Json
+          id?: string
+          overrides?: Json
+          reviewer_id?: string
+          reviewer_name?: string
+          reviewer_note?: string
+          signed_off?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "engagement_reviews_assessment_id_fkey"
+            columns: ["assessment_id"]
+            isOneToOne: false
+            referencedRelation: "engagement_assessments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "engagement_reviews_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "engagement_cases"
             referencedColumns: ["id"]
           },
         ]
@@ -1457,6 +1735,7 @@ export type Database = {
         }
         Returns: string
       }
+      engagement_assessment_capability: { Args: never; Returns: Json }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -1667,3 +1946,4 @@ export const Constants = {
     },
   },
 } as const
+
