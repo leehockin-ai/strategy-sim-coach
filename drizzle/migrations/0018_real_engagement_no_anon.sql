@@ -1,0 +1,1 @@
+REVOKE ALL ON public.engagement_cases, public.engagement_authorizations, public.engagement_evidence, public.engagement_assessments, public.engagement_reviews FROM anon, PUBLIC;

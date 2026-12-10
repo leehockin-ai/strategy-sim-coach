@@ -13,7 +13,7 @@ const rows = [transcript, reflection, canvas];
 const { index } = assembleEvidence(rows);
 
 const crit = (key: string, status: RawAssessment["criteria"][number]["status"], citations: RawAssessment["criteria"][number]["citations"], confidence: "low" | "medium" | "high" = "high") => ({ key, status, coach_behavior: "c", team_outcome: "t", missing_evidence: "", confidence, confidence_rationale: "r", citations });
-const Q = { know: { segment_id: "E1.1", quote: "What do we actually know about them" }, rewrite: { segment_id: "E1.1", quote: "let me just rewrite that job statement for you" }, self: { segment_id: "E2.1", quote: "I never wrote content for the board" }, art: { segment_id: "E3.1", quote: "Borrow the right tool for a weekend job" } };
+const Q = { know: { segment_id: "E1.1", quote: "What do we actually know about them" }, rewrite: { segment_id: "E1.2", quote: "let me just rewrite that job statement for you" }, self: { segment_id: "E2.1", quote: "I never wrote content for the board" }, art: { segment_id: "E3.1", quote: "Borrow the right tool for a weekend job" } };
 const coach = (c: { segment_id: string; quote: string }, stance: "supports" | "contradicts" = "supports") => ({ ...c, about: "coach_behavior" as const, stance });
 function raw(criteria: RawAssessment["criteria"], value: RawAssessment["provisional_recommendation"]["value"] = "evidence_supports_competence", extra: Partial<RawAssessment> = {}): RawAssessment {
   return { brief: { headline: "h", engagement_summary: "s", what_the_evidence_shows: "a", what_it_cannot_show: "b" }, criteria, contradictions: [], strengths: [], growth_feedback: [], follow_up_questions: [], provisional_recommendation: { value, rationale: "r" }, overall_confidence: { level: "medium", rationale: "r" }, candidate_feedback_draft: "Thank you.", ...extra };
@@ -40,7 +40,7 @@ describe("rubric reuse and versioning", () => {
 
 describe("citations must be real", () => {
   it("accepts an exact quote regardless of case, spacing and curly quotes", () => {
-    expect(verifyCitation({ segment_id: "E1.1", quote: "  what do we ACTUALLY   know about them…" }, index)?.locator).toBe("00:02:10–00:19:05");
+    expect(verifyCitation({ segment_id: "E1.1", quote: "  what do we ACTUALLY   know about them…" }, index)?.locator).toBe("00:02:10");
   });
   it("rejects invented, paraphrased, too-short and misplaced quotes", () => {
     expect(verifyCitation({ segment_id: "E1.1", quote: "The coach asked what the team truly knew" }, index)).toBeNull();
@@ -172,7 +172,7 @@ describe("human review", () => {
     expect(md).toContain("## Administrative completion (separate from competence)");
     expect(md).toContain("Masterclass credits: 3 earned; required number not configured");
     expect(md).toContain("No human review has been saved");
-    expect(md).toContain('"What do we actually know about them" — E1 Source 1, 00:02:10–00:19:05 (Observed record)');
+    expect(md).toContain('"What do we actually know about them" — E1 Source 1, 00:02:10 (Observed record)');
   });
 });
 
@@ -181,7 +181,7 @@ describe("schema keeps the workspace reviewer-only and append-only", () => {
   it("grants nothing to signed-out visitors and scopes every policy to reviewer or admin", () => {
     expect(sql).not.toMatch(/TO anon|TO public/i);
     const policies = sql.split("CREATE POLICY").slice(1);
-    expect(policies).toHaveLength(14);
+    expect(policies).toHaveLength(15);
     for (const p of policies) { expect(p).toMatch(/TO authenticated/); expect(p).toMatch(/has_role\(\(select auth\.uid\(\)\),'reviewer'\)/); expect(p).toMatch(/has_role\(\(select auth\.uid\(\)\),'admin'\)/); }
   });
   it("allows no deletes, no review edits, and no AI run without a recorded confirmation", () => {

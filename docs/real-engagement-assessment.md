@@ -1,0 +1,73 @@
+# Real Engagement Assessment (draft only, reviewer-only)
+
+A separate internal workflow at `/engagements`. It does not change candidate simulation features, the
+simulator rubric, existing evaluations or the reviewer dashboard.
+
+## What it does
+1. A reviewer or admin creates a case, marked once and permanently as **invented example** or **real material**.
+2. Evidence is uploaded as-is (PDF, DOCX, PPTX, text/transcripts, PNG/JPEG/WebP, ZIP of those) or pasted. Each source is labelled
+   by type: session record, correspondence, client feedback, coach self-report, deliverable, other.
+3. Text is extracted on the server into citable passages: PDF by page, DOCX by paragraph, PPTX by slide (plus speaker notes),
+   transcripts by timestamp, other text by paragraph. Original files go to a private store.
+4. After a recorded data-handling confirmation, the AI (`openai/gpt-6-astra`, zero-retention endpoint, via the Lovable AI
+   gateway SDK) drafts a brief against the nine existing criteria.
+5. Deterministic guards then check every AI quote word-for-word against the cited passage and apply the evidence rules.
+6. The reviewer sees a one-page brief, only the flagged items, expandable original passages, and records overrides,
+   a decision (approve / needs revision / request evidence), final candidate feedback and sign-off. Copy/download only; nothing is sent.
+
+## Rules enforced in code (not left to the model)
+- A reading with no verifiable quote becomes **not assessable**.
+- A reading supported only by deliverables becomes **not assessable** (artifacts don't show questions or restraint).
+- Self-report only → confidence forced to low and flagged.
+- Missing evidence (`not_assessable`) is never shown as a weakness and is not a review flag.
+- A positive provisional recommendation cannot survive a guard downgrade or a demonstrated weakness. No numeric rule exists.
+- No scores, weights or thresholds. `THRESHOLDS.status = "not_configured"` is shown on every case and in every export.
+- Rubric version = hash of the simulator rubric text + hash of the real-engagement lens; stored on every AI version.
+- Every AI run is a new immutable version; reviews are append-only; the latest human overrides carry forward across re-runs.
+- Administrative completion (grandfathered first cohort, masterclass credits earned/required, status) is manual, separate from
+  competence, snapshotted into each review, and never computed.
+
+## Privacy and access
+- No public route. Pages sit under the signed-in area and check the reviewer/admin role; every server function re-verifies the role
+  and then uses the caller's own client, so row and storage policies apply again. No admin client and no client-side secret.
+- Tables and the `engagement-evidence` private bucket: reviewer/admin read and add only; no delete; signed-out access revoked.
+- **External AI is fail-closed.** It needs (a) a recorded per-case confirmation, and (b) for real material, the server setting
+  `ENGAGEMENT_REAL_DATA_AI_AUTHORIZED=true`, which is **not set**. Until then only invented example cases can be assessed.
+- Links are stored and shown as references only; nothing fetches a URL.
+- ZIPs: central directory validated before any unpacking (≤40 files, ≤8 MB each, ≤30 MB total, ≤100× expansion, no unsafe
+  paths, nested archives never opened).
+
+## Verified in this draft (10 Dec 2026)
+- 35 unit tests (`src/lib/engagement-*.test.ts`).
+- Signed-out and non-reviewer accounts: every table read returns nothing; insert and storage upload are refused; page shows "Reviewer access only".
+- Invented example end to end with real AI calls: v1 42/42 and v2 57/57 quotes verified; upload of PPTX, DOCX, PDF, PNG, ZIP, legacy .doc gave the expected states.
+- Override → approve → sign-off → download brief → add text for an image → re-run as v2 → override carried forward, v1 review intact.
+- Real-material case: AI run stays disabled after confirmation, with the reason shown.
+- Desktop and 390 px mobile; keyboard open of a quote.
+
+## Manual test checklist
+- [ ] Non-reviewer account: no "Real engagements" link; `/engagements` shows restricted.
+- [ ] Create invented example; five sources appear as "Read".
+- [ ] Upload a scanned PDF or image → "Needs text"; add text → new linked source.
+- [ ] Upload .doc / .xlsx / .exe → "Not supported", nothing stored.
+- [ ] Upload a ZIP with a nested ZIP and >40 files → nested not opened; oversized archive refused whole.
+- [ ] Run is disabled until the confirmation is recorded.
+- [ ] Brief shows "Not configured" thresholds and "Not a decision".
+- [ ] Open a quote → original passage shown; text matches the quote.
+- [ ] Exclude a source → re-run → it is listed as "Excluded by a reviewer" in coverage.
+- [ ] Override a criterion, save, re-run → override carried forward and labelled with its original version.
+- [ ] Sign-off impossible unless decision is Approve and a name is given.
+- [ ] Copy and download both exports; confirm nothing is emailed.
+- [ ] Real-material case: AI switched off; manual notes can be saved.
+
+## Honest limitations
+- Images and scanned PDFs are stored but **not read** (no OCR, no image understanding). A reviewer must add the text.
+- Legacy .doc/.ppt, spreadsheets, audio and video are not supported. DOCX reads body paragraphs only (no footnotes, comments or tracked deletions); PPTX reads slide and note text, not text inside images.
+- Limits: 8 MB per file, 12 MB per ZIP, 150 PDF pages, about 150,000 characters sent to the AI per run. Longer packages are read partly and say so in coverage.
+- One AI call per run, kept open by the browser (about a minute). If the page is closed mid-run the version is marked failed after 15 minutes; nothing is scored.
+- Source type is chosen by the reviewer; a wrong label weakens the self-report/observed distinction. The "invented only" confirmation is an attestation — the app cannot inspect whether uploaded material is really invented.
+- The real-engagement lens is a wording adaptation of the simulator rubric and has **not** been approved by a methodology owner.
+- The AI can still misread tone or context; quote checking proves a quote exists, not that the interpretation is right.
+- Evidence can be excluded but not deleted from the app. Removing an original needs an administrator.
+- When this draft is accepted, the tables arrive automatically but the private file store must be created in the live app; until then uploads refuse and only pasted text works.
+- No notification, email or candidate-facing view exists. Candidate consent capture is a checkbox attestation, not a signed record.

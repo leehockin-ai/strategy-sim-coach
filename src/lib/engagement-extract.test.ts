@@ -16,7 +16,8 @@ describe("citable locators", () => {
   it("cites timestamped transcripts by time, not paragraph", () => {
     const s = segmentText("[00:02:10] Coach: What do we actually know about who stopped renewing and why they left?\n[00:03:05] Priya: Mostly it is our own read, nobody has asked the members who left us.\n".repeat(1) + "[00:19:05] Coach: " + "Let me rewrite that for you. ".repeat(30));
     expect(s.transcript).toBe(true);
-    expect(s.segments[0]!.locator).toBe("00:02:10–00:03:05");
+    expect(s.segments[0]!.locator).toBe("00:02:10");
+    expect(s.segments[1]!.locator).toBe("00:03:05");
     expect(s.segments.at(-1)!.locator).toBe("00:19:05");
   });
   it("reads WebVTT cues by start time", () => {
@@ -26,7 +27,7 @@ describe("citable locators", () => {
     expect(s.segments[0]!.text).not.toMatch(/-->|WEBVTT/);
   });
   it("cites ordinary text by paragraph and splits long passages", () => {
-    const s = segmentText(`${"First paragraph sentence. ".repeat(60)}\n\nSecond.`);
+    const s = segmentText(`${"First paragraph sentence. ".repeat(60)}\n\n${"Second paragraph sentence. ".repeat(30)}`);
     expect(s.transcript).toBe(false);
     expect(s.segments.every((x) => x.text.length <= LIMITS.segmentChars)).toBe(true);
     expect(s.segments[0]!.locator).toBe("¶1");

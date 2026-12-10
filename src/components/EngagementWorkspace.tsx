@@ -79,7 +79,7 @@ function Workspace({ data, refresh }: { data: CaseData; refresh: () => Promise<v
   const reviews = data.reviews as ReviewRow[];
   const completed = assessments.filter((a) => a.status === "completed" && a.result);
   const [versionId, setVersionId] = useState<string | null>(completed.at(-1)?.id ?? null);
-  useEffect(() => { if (!completed.some((a) => a.id === versionId)) setVersionId(completed.at(-1)?.id ?? null); }, [completed.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setVersionId(completed.at(-1)?.id ?? null); }, [completed.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const current = completed.find((a) => a.id === versionId) ?? null;
   const lastRun = assessments.at(-1) ?? null;
   const segments = useMemo(() => {
@@ -157,7 +157,7 @@ function EvidencePanel({ data, evidence, refresh, defaultOpen }: { data: CaseDat
         if (file.size > 12 * 1024 * 1024) throw new Error("Too large. The limit is 8 MB per file and 12 MB per ZIP.");
         const res: any = await add({ data: { caseId, sourceClass, file: { name: file.name, base64: await readBase64(file) } } });
         if (res.duplicate) results.push({ name: file.name, ok: false, text: `Already in this case as E${res.duplicateOf}. Not added again.` });
-        else for (const row of res.added) results.push({ name: row.name, ok: row.extraction_status === "extracted" || row.extraction_status === "container", text: `E${row.seq} · ${STATUS_CHIP[row.extraction_status] ?? row.extraction_status}. ${row.extraction_note}` });
+        else { for (const skip of res.skipped ?? []) results.push({ name: file.name, ok: false, text: `Not added again: ${skip}.` }); for (const row of res.added) results.push({ name: row.name, ok: row.extraction_status === "extracted" || row.extraction_status === "container", text: `E${row.seq} · ${STATUS_CHIP[row.extraction_status] ?? row.extraction_status}. ${row.extraction_note}` }); }
       } catch (e) { results.push({ name: file.name, ok: false, text: message(e, "Upload failed. Nothing was saved for this file.") }); }
     }
     setLog(results); setBusy(false);
@@ -500,7 +500,7 @@ function ReviewArea({ c, current, reviews, assessments, segments, refresh }: {
             <button type="button" className={BTN} onClick={() => resolve([f], "dismissed")}>Mark as seen</button>
           </div>
         ))}
-        {r.criteria.filter((x) => showAll || flaggedKeys.includes(x.key)).map((x) => (
+        {r.criteria.filter((x) => showAll || flaggedKeys.includes(x.key) || !!form.overrides[x.key]).map((x) => (
           <CriterionCard key={x.key} x={x} flags={r.flags.filter((f) => f.criterionKey === x.key)} resolutions={form.resolutions} override={form.overrides[x.key]} carried={carried[x.key]} currentVersion={current.version} segments={segments}
             onAccept={() => resolve(r.flags.filter((f) => f.criterionKey === x.key), "accepted")} onOverride={(s, n) => setOverride(x.key, s, n)} />
         ))}

@@ -24,6 +24,7 @@ EVIDENCE RULES (strict):
 7. Confidence reflects how directly and how consistently the evidence shows the behaviour. Self-report alone is low confidence. Explain the confidence in one or two sentences.
 8. Do not give numeric scores. Do not say pass, fail, certified or not certified. ${THRESHOLDS.text}
 9. Return every one of the nine criteria exactly once.
+10. Some cases are labelled as invented examples used to try out this workflow. Assess them exactly as written, as if the events happened; do not lower a reading or the recommendation because the material is labelled invented.
 
 OUTPUT GUIDANCE:
 - brief: a one-page reading for the reviewer. Plain language. Headline of at most 15 words; engagement_summary of 3 to 5 sentences; what_the_evidence_shows and what_it_cannot_show of 2 to 4 sentences each.

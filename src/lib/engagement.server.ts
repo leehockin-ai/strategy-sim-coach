@@ -94,11 +94,17 @@ export async function addEvidence(client: Client, input: unknown) {
     insertEvidence(client, { ...base, parent_id: parent ?? base.parent_id, kind, name, format: x.format, size_bytes: data.length, sha256: hash,
       storage_path: kind === "file" && STORABLE.has(x.status) ? await storeOriginal(client, d.caseId, hash, data, x.format) : null,
       extraction_status: x.status, extraction_note: x.note, truncated: x.truncated, segments: x.segments });
-  if (extracted.status !== "container") return { added: [await record(d.file!.name, bytes, extracted, "file", null, digest)], duplicate: false };
+  if (extracted.status !== "container") return { added: [await record(d.file!.name, bytes, extracted, "file", null, digest)], duplicate: false, skipped: [] as string[] };
   const container = await record(d.file!.name, bytes, extracted, "archive", null, digest);
   const added = [container];
-  for (const child of extracted.children ?? []) added.push(await record(child.path, child.bytes, child.extracted, "file", container.id, await sha256(child.bytes)));
-  return { added, duplicate: false };
+  const skipped: string[] = [];
+  for (const child of extracted.children ?? []) {
+    const hash = await sha256(child.bytes);
+    const seen = await client.from("engagement_evidence").select("seq").eq("case_id", d.caseId).eq("sha256", hash).is("excluded_at", null).limit(1);
+    if (seen.data?.length) { skipped.push(`${child.path} (same file as E${seen.data[0].seq})`); continue; }
+    added.push(await record(child.path, child.bytes, child.extracted, "file", container.id, hash));
+  }
+  return { added, duplicate: false, skipped };
 }
 
 export async function loadCase(client: Client, caseId: string) {

@@ -16,7 +16,8 @@ export const LIMITS = {
   evidenceChars: 250_000,
   pastedChars: 200_000,
   segmentChars: 1200,
-  mergeChars: 600,
+  mergeChars: 400,
+  transcriptMergeChars: 120,
 } as const;
 
 export type Segment = { n: number; locator: string; text: string };
@@ -46,7 +47,7 @@ function splitLong(text: string, max: number): string[] {
 }
 
 /** Merge small neighbouring units and split long ones into citable passages. */
-export function pack(units: Unit[], maxChars: number = LIMITS.evidenceChars): { segments: Segment[]; truncated: boolean } {
+export function pack(units: Unit[], maxChars: number = LIMITS.evidenceChars, mergeChars: number = LIMITS.mergeChars): { segments: Segment[]; truncated: boolean } {
   const segments: Segment[] = [];
   let total = 0, truncated = false;
   let cur: { group: string; first: string; last: string; text: string } | null = null;
@@ -61,7 +62,7 @@ export function pack(units: Unit[], maxChars: number = LIMITS.evidenceChars): { 
       if (!piece) continue;
       if (total + piece.length > maxChars) { truncated = true; break outer; }
       total += piece.length;
-      if (cur && cur.group === u.group && cur.text.length + piece.length + 1 <= LIMITS.mergeChars) {
+      if (cur && cur.group === u.group && cur.text.length + piece.length + 1 <= mergeChars) {
         cur.text += `\n${piece}`; cur.last = u.mark;
       } else { flush(); cur = { group: u.group, first: u.mark, last: u.mark, text: piece }; }
     }
@@ -94,7 +95,7 @@ export function segmentText(raw: string, maxChars: number = LIMITS.evidenceChars
       if (t) buf.push(t);
     }
     push();
-    return { ...pack(units, maxChars), transcript: true };
+    return { ...pack(units, maxChars, LIMITS.transcriptMergeChars), transcript: true };
   }
   const units = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).map((p, i) => ({ group: "", mark: `¶${i + 1}`, text: p }));
   return { ...pack(units, maxChars), transcript: false };
