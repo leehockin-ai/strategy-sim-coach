@@ -119,6 +119,18 @@ describe("evidence coverage", () => {
   });
 });
 
+describe("benchmark stays out of the AI reading", () => {
+  it("never passes a benchmark source to the model input or the citation index", () => {
+    const bench = row(4, "benchmark_reference", "BENCHMARK-ONLY: an earlier reviewer found questioning demonstrated with development.");
+    const a = assembleEvidence([...rows, bench]);
+    expect(a.text).not.toContain("BENCHMARK-ONLY");
+    expect(Array.from(a.index.values()).some((s) => s.seq === 4)).toBe(false);
+    expect(a.coverage.sources.find((s) => s.seq === 4)).toMatchObject({ read: false, segmentsIncluded: 0, reason: expect.stringMatching(/benchmark/i) });
+    expect(a.readableCount).toBe(3);
+    expect(assembleEvidence([bench]).readableCount).toBe(0);
+  });
+});
+
 describe("external AI gate fails closed", () => {
   const base = { hasKey: true, realDataAuthorized: false };
   it("needs a recorded confirmation for the same data basis", () => {

@@ -63,7 +63,7 @@ simulator rubric, existing evaluations or the reviewer dashboard.
 ## Honest limitations
 - Images and scanned PDFs are stored but **not read** (no OCR, no image understanding). A reviewer must add the text.
 - Legacy .doc/.ppt, spreadsheets, audio and video are not supported. DOCX reads body paragraphs only (no footnotes, comments or tracked deletions); PPTX reads slide and note text, not text inside images.
-- Limits: 8 MB per file, 12 MB per ZIP, 150 PDF pages, about 150,000 characters sent to the AI per run. Longer packages are read partly and say so in coverage.
+- Limits: 8 MB per file, 12 MB per ZIP, 150 PDF pages, about 200,000 characters sent to the AI per run. Longer packages are read partly and say so in coverage.
 - One AI call per run, kept open by the browser (about a minute). If the page is closed mid-run the version is marked failed after 15 minutes; nothing is scored.
 - Source type is chosen by the reviewer; a wrong label weakens the self-report/observed distinction. The "invented only" confirmation is an attestation — the app cannot inspect whether uploaded material is really invented.
 - The real-engagement lens is a wording adaptation of the simulator rubric and has **not** been approved by a methodology owner.
@@ -71,3 +71,9 @@ simulator rubric, existing evaluations or the reviewer dashboard.
 - Evidence can be excluded but not deleted from the app. Removing an original needs an administrator.
 - When this draft is accepted, the tables arrive automatically but the private file store must be created in the live app; until then uploads refuse and only pasted text works.
 - No notification, email or candidate-facing view exists. Candidate consent capture is a checkbox attestation, not a signed record.
+
+## Benchmarks and imported dossiers
+
+- A source added as "Earlier assessment kept as a benchmark" is stored and shown to reviewers but is never placed in the AI input or the citation index, so an AI reading stays independent of it. Covered by a test.
+- Recorder transcripts with a time mark on its own line (for example `00:05:00`) are cited by that mark; text exported from a PDF with page markers is cited by page.
+- Manual check: add a benchmark, run an invented case, confirm coverage lists it as "Not read: benchmark kept apart" and no quote cites it.

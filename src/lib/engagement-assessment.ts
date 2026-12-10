@@ -13,10 +13,13 @@ export const SOURCE_CLASSES = {
   coach_self_report: { label: "The coach's own account or reflection", basis: "self_report", short: "Coach self-report" },
   team_artifact: { label: "Deliverable or team artifact (canvas, deck, report)", basis: "artifact", short: "Deliverable" },
   other: { label: "Other / not sure", basis: "unclassified", short: "Unclassified" },
+  // Kept beside the case for a human to compare with; assembleEvidence never passes it to the AI.
+  benchmark_reference: { label: "Earlier assessment kept as a benchmark (never read by the AI)", basis: "benchmark", short: "Benchmark — kept from the AI" },
 } as const;
 export type SourceClass = keyof typeof SOURCE_CLASSES;
 export type Basis = (typeof SOURCE_CLASSES)[SourceClass]["basis"];
 export const SOURCE_CLASS_KEYS = Object.keys(SOURCE_CLASSES) as SourceClass[];
+export const isBenchmark = (r: { source_class: string }) => r.source_class === "benchmark_reference";
 
 export type EvidenceRow = {
   id: string; seq: number; name: string; kind: string; source_class: SourceClass; format: string;
@@ -24,7 +27,7 @@ export type EvidenceRow = {
   excluded_at: string | null; parent_id: string | null; created_at?: string;
 };
 
-export const INPUT_BUDGET_CHARS = 150_000;
+export const INPUT_BUDGET_CHARS = 200_000;
 export const segmentId = (seq: number, n: number) => `E${seq}.${n}`;
 export type IndexedSegment = { id: string; evidenceId: string; seq: number; name: string; sourceClass: SourceClass; locator: string; text: string };
 export type CoverageSource = { evidenceId: string; seq: number; name: string; sourceClass: SourceClass; read: boolean; segmentsTotal: number; segmentsIncluded: number; charsIncluded: number; reason: string };
@@ -33,7 +36,7 @@ export type Coverage = { sources: CoverageSource[]; totalChars: number; budget: 
 /** Build the bounded model input and an index used to verify every citation afterwards. */
 export function assembleEvidence(rows: EvidenceRow[], budget = INPUT_BUDGET_CHARS) {
   const ordered = [...rows].sort((a, b) => a.seq - b.seq);
-  const readable = ordered.filter((r) => !r.excluded_at && r.extraction_status === "extracted" && r.segments.length > 0);
+  const readable = ordered.filter((r) => !isBenchmark(r) && !r.excluded_at && r.extraction_status === "extracted" && r.segments.length > 0);
   const sizes = new Map(readable.map((r) => [r.id, r.segments.reduce((a, s) => a + s.text.length, 0)]));
   const total = Array.from(sizes.values()).reduce((a, b) => a + b, 0);
   const index = new Map<string, IndexedSegment>();
@@ -43,6 +46,7 @@ export function assembleEvidence(rows: EvidenceRow[], budget = INPUT_BUDGET_CHAR
   for (const r of ordered) {
     const base = { evidenceId: r.id, seq: r.seq, name: r.name, sourceClass: r.source_class, segmentsTotal: r.segments.length };
     if (r.excluded_at) { sources.push({ ...base, read: false, segmentsIncluded: 0, charsIncluded: 0, reason: "Excluded by a reviewer" }); continue; }
+    if (isBenchmark(r)) { sources.push({ ...base, read: false, segmentsIncluded: 0, charsIncluded: 0, reason: "Not read: benchmark kept apart so the AI reading stays independent" }); continue; }
     if (r.extraction_status === "container") continue;
     if (r.extraction_status !== "extracted" || !r.segments.length) {
       sources.push({ ...base, read: false, segmentsIncluded: 0, charsIncluded: 0, reason: r.extraction_status === "needs_text" ? "Not read: no text extracted (image or scan)" : r.extraction_status === "unsupported" ? "Not read: unsupported file type" : "Not read: the file could not be opened" });

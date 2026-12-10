@@ -329,7 +329,7 @@ function RunPanel({ data, lastRun, hasCompleted, newSince, refresh }: { data: Ca
   const c = data.case as { id: string; data_basis: "synthetic" | "real" };
   const [agree, setAgree] = useState(false), [busy, setBusy] = useState<string | null>(null), [problem, setProblem] = useState<string | null>(null);
   const authorized = (data.authorizations as Array<{ basis: string; attested_at: string }>).filter((a) => a.basis === c.data_basis).at(-1);
-  const readable = (data.evidence as EvidenceRow[]).some((r) => r.extraction_status === "extracted" && !r.excluded_at);
+  const readable = (data.evidence as EvidenceRow[]).some((r) => r.extraction_status === "extracted" && !r.excluded_at && r.source_class !== "benchmark_reference");
   const running = lastRun?.status === "running";
   useEffect(() => { if (!running) return; const t = setInterval(() => void refresh(), 8000); return () => clearInterval(t); }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = async (kind: string, work: () => Promise<{ error?: string | null } | unknown>) => {

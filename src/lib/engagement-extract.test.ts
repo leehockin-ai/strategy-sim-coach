@@ -26,6 +26,17 @@ describe("citable locators", () => {
     expect(s.segments[0]!.locator).toBe("00:00:01");
     expect(s.segments[0]!.text).not.toMatch(/-->|WEBVTT/);
   });
+  it("cites recorder transcripts by their time marks and exported PDF text by page", () => {
+    const t = segmentText(`Coach: ${"Hello there, thanks for making the time today. ".repeat(4)}\nClient: Hi.\n00:05:00\nCoach: What is your evidence for that?\nClient: It's 9:00 where I am.\n00:10:00\nCoach: ${"Tell me more. ".repeat(120)}`);
+    expect(t.transcript).toBe(true);
+    expect(t.segments.map((x) => x.locator)).toEqual(["start", "00:05:00", "00:10:00", "00:10:00"]);
+    expect(t.segments[1]!.text).toContain("What is your evidence");
+    const both = segmentText(`<PARSED TEXT FOR PAGE: 3 / 20>\nCoach: ${"What makes that hard for them? ".repeat(6)}\n00:10:00\nClient: ${"We do not really know yet. ".repeat(6)}\n<PARSED TEXT FOR PAGE: 4 / 20>\nCoach: ${"Is it tools or knowledge? ".repeat(6)}\n00:15:00\nClient: Knowledge.`);
+    expect(both.segments.map((x) => x.locator)).toEqual(["p. 3, start", "p. 3, 00:10:00", "p. 4, 00:10:00", "p. 4, 00:15:00"]);
+    const p = segmentText(`Intro note.\n\n<PARSED TEXT FOR PAGE: 1 / 20>\n\n${"Page one talk. ".repeat(40)}\n\n<PARSED TEXT FOR PAGE: 2 / 20>\n\nCoach: What makes that hard?`);
+    expect(p.transcript).toBe(false);
+    expect(p.segments.map((x) => x.locator)).toEqual(["¶1", "p. 1, ¶1", "p. 2, ¶1"]);
+  });
   it("cites ordinary text by paragraph and splits long passages", () => {
     const s = segmentText(`${"First paragraph sentence. ".repeat(60)}\n\n${"Second paragraph sentence. ".repeat(30)}`);
     expect(s.transcript).toBe(false);

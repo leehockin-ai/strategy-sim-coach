@@ -1,0 +1,2 @@
+ALTER TABLE public.engagement_evidence DROP CONSTRAINT engagement_evidence_source_class_check;
+ALTER TABLE public.engagement_evidence ADD CONSTRAINT engagement_evidence_source_class_check CHECK (source_class IN ('session_record','correspondence','client_feedback','coach_self_report','team_artifact','other','benchmark_reference'));

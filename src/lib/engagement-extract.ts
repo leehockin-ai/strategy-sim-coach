@@ -74,6 +74,8 @@ export function pack(units: Unit[], maxChars: number = LIMITS.evidenceChars, mer
 const STAMP = String.raw`(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.,]\d{1,3})?`;
 const CUE = new RegExp(String.raw`^(${STAMP})\s*-->\s*${STAMP}`);
 const LINE_STAMP = new RegExp(String.raw`^\s*[\[(]?(${STAMP})[\])]?(?=\s|$|[-–:])\s*[-–:]?\s*(.*)$`);
+const BARE_STAMP = /^\s*\d{1,2}:\d{2}:\d{2}\s*$/;
+const PAGE_MARK = /^<PARSED TEXT FOR PAGE:\s*(\d+)\s*\/\s*\d+>\s*([\s\S]*)$/;
 const shortStamp = (s: string) => s.replace(/[.,]\d{1,3}$/, "");
 
 /** Plain text → passages. Timestamped transcripts (VTT, SRT, "[00:12:03] …") cite by time; other text by paragraph. */
@@ -81,12 +83,16 @@ export function segmentText(raw: string, maxChars: number = LIMITS.evidenceChars
   const text = cleanText(raw);
   const lines = text.split("\n");
   const stamped = lines.filter((l) => CUE.test(l.trim()) || (LINE_STAMP.test(l) && /\d:\d{2}/.test(l.slice(0, 16)))).length;
-  if (stamped >= 2 && stamped >= lines.filter((l) => l.trim()).length / 8) {
+  // Meeting-recorder exports mark time on a line of its own every few minutes ("00:05:00").
+  const bare = lines.filter((l) => BARE_STAMP.test(l)).length;
+  if (bare >= 2 || (stamped >= 2 && stamped >= lines.filter((l) => l.trim()).length / 8)) {
     const units: Unit[] = [];
-    let mark = "start", buf: string[] = [];
-    const push = () => { const t = buf.join("\n").trim(); if (t) units.push({ group: "", mark, text: t }); buf = []; };
+    let mark = "start", page = "", buf: string[] = [];
+    const push = () => { const t = buf.join("\n").trim(); if (t) units.push({ group: page, mark, text: t }); buf = []; };
     for (const line of lines) {
       const t = line.trim();
+      const pm = PAGE_MARK.exec(t);
+      if (pm) { push(); page = `p. ${pm[1]}`; if (pm[2]!.trim()) buf.push(pm[2]!.trim()); continue; }
       const cue = CUE.exec(t);
       if (cue) { push(); mark = shortStamp(cue[1]!); continue; }
       if (/^\d+$/.test(t) || t === "WEBVTT") continue; // SRT counters / VTT header
@@ -97,7 +103,14 @@ export function segmentText(raw: string, maxChars: number = LIMITS.evidenceChars
     push();
     return { ...pack(units, maxChars, LIMITS.transcriptMergeChars), transcript: true };
   }
-  const units = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).map((p, i) => ({ group: "", mark: `¶${i + 1}`, text: p }));
+  // Text exported from a PDF keeps its page markers; cite those pages rather than losing them.
+  const units: Unit[] = [];
+  let group = "", n = 0;
+  for (const p of text.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean)) {
+    const page = PAGE_MARK.exec(p);
+    if (page) { group = `p. ${page[1]}`; n = 0; if (!page[2]!.trim()) continue; }
+    units.push({ group, mark: `¶${++n}`, text: page ? page[2]!.trim() : p });
+  }
   return { ...pack(units, maxChars), transcript: false };
 }
 
