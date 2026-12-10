@@ -4,8 +4,8 @@
 // only internal deliberation, private notes, the review checklist, the benchmark and withheld
 // excerpts (whose source and position stay visible). Nothing here sends anything.
 import {
-  DECISIONS, DEV_KINDS, DEV_PATTERNS, OUTCOMES, RECOMMENDATION_LABEL, SEVERITIES, SOURCE_CLASSES, STATUS_LABEL, adminSummary, citationKey, isBenchmark, reportOf,
-  type AdminRequirements, type CaseMetadata, type Citation, type Coverage, type GuardedAssessment, type ReviewRow, type Status,
+  DECISIONS, DEV_KINDS, developmentFromEdit, DEV_PATTERNS, OUTCOMES, RECOMMENDATION_LABEL, SEVERITIES, SOURCE_CLASSES, STATUS_LABEL, adminSummary, citationKey, isBenchmark, reportOf,
+  type AdminRequirements, type CaseMetadata, type DevelopmentReview, type ReportExtras, type Citation, type Coverage, type GuardedAssessment, type ReviewRow, type Status,
 } from "./engagement-assessment";
 import { ENGAGEMENT_CRITERIA, THRESHOLDS } from "./engagement-rubric";
 import { EMPTY_READINESS, ITEM_KINDS, ITEM_STATUSES, MATERIALITY, compareVersions, ratingMove, readinessSummary, sourceLine, type Readiness, type SourceFacts, type VersionSide } from "./engagement-readiness";
@@ -42,7 +42,7 @@ const day = (iso: string) => new Date(iso).toISOString().slice(0, 10);
 type AnyCitation = Citation & { about?: string; stance?: string };
 
 /** Every distinct verified excerpt that can appear in the candidate report. */
-export function candidateCitations(result: GuardedAssessment) {
+export function candidateCitations(result: GuardedAssessment, extras?: Pick<ReportExtras, "development_edit">) {
   const seen = new Map<string, { key: string; citation: Citation; where: string }>();
   const add = (list: Citation[], where: string) => { for (const c of list) { const key = citationKey(c); if (!seen.has(key)) seen.set(key, { key, citation: c, where }); } };
   for (const c of result.criteria) add(c.citations, c.label);
@@ -50,6 +50,7 @@ export function candidateCitations(result: GuardedAssessment) {
   for (const s of result.strengths) add(s.citations, "Strengths");
   for (const g of result.growth_feedback) add(g.citations, "Development priorities");
   for (const it of result.development_review?.items ?? []) { add(it.citations, `Development review: ${it.title}`); add(it.counterexamples, `Development review: ${it.title}`); }
+  for (const it of developmentFromEdit(extras?.development_edit)?.items ?? []) { add(it.citations, `Development review (edited): ${it.title}`); add(it.counterexamples, `Development review (edited): ${it.title}`); }
   return Array.from(seen.values());
 }
 
@@ -72,7 +73,7 @@ export function reportModel(input: ReportInput) {
     const basis = override ? "Reviewer's reading" : signedOff ? "AI reading, accepted by the reviewer at sign-off" : "AI reading — provisional, not yet approved by a reviewer";
     return { c, override, final, basis, finding: extras.findings[c.key] ?? null };
   });
-  const withheld = candidateCitations(input.result).filter((x) => extras.redactions[x.key]);
+  const withheld = candidateCitations(input.result, extras).filter((x) => extras.redactions[x.key]);
   return { review, extras, hasOutcome, signedOff, approved, outcomeText, criteria, withheld };
 }
 
@@ -231,30 +232,35 @@ export function reportBlocks(input: ReportInput, kind: ReportKind) {
     }
   };
 
-  const development = () => {
-    if (dev) {
-      B.push({ t: "h2", text: internal ? "Development review (as drafted for the candidate)" : "Your development review" });
-      B.push({ t: "p", text: internal
-        ? "Drafted by the AI for the candidate. Every point below kept at least one quote that was found word for word in the sources; points without one were removed. It is separate from the certification outcome."
-        : "This part is about your growth as a coach, and it is separate from the certification outcome further down. Every coach receives it, including every certified coach. Each point comes from a real moment in your engagement, quoted word for word with its source." });
-      const opening = dev.opening.replace(CANDIDATE_TITLE, "").trim(); // the AI sometimes repeats the report title
-      if (opening) B.push({ t: "p", label: "What stood out", text: opening });
-      for (const it of dev.items) {
-        B.push({ t: "h3", text: `${DEV_KINDS[it.kind]}: ${it.title}` });
-        B.push({ t: "kv", rows: [["How often", `${DEV_PATTERNS[it.pattern]}${it.self_report_only ? " · rests on your own account only; no session record shows it" : ""}`]] });
-        if (it.what_stood_out.trim()) B.push({ t: "p", label: "What stood out", text: it.what_stood_out.trim() });
-        B.push({ t: "p", label: "A moment from your engagement", text: it.moment.trim() });
-        quotes(it.citations);
-        if (it.counterexamples.length) { B.push({ t: "p", label: "A moment that points the other way", text: it.counterexample_note.trim() }); quotes(it.counterexamples); }
-        if (it.for_your_consideration.trim()) B.push({ t: "p", label: "For your consideration", text: it.for_your_consideration.trim() });
-        if (it.something_to_try.trim()) B.push({ t: "p", label: "Something to try", text: it.something_to_try.trim() });
-        if (it.keep_going.trim()) B.push({ t: "p", label: "Keep going", text: it.keep_going.trim() });
-      }
-      if (dev.closing.trim()) B.push({ t: "p", label: "Looking ahead", text: dev.closing.trim() });
+  const edited = developmentFromEdit(m.extras.development_edit);
+  const editedBy = m.extras.development_edit?.edited_by || m.review?.reviewer_name || "a reviewer";
+  const renderDev = (d: DevelopmentReview, heading: string, intro: string) => {
+    B.push({ t: "h2", text: heading });
+    B.push({ t: "p", text: intro });
+    const opening = d.opening.replace(CANDIDATE_TITLE, "").trim(); // the AI sometimes repeats the report title
+    if (opening) B.push({ t: "p", label: "What stood out", text: opening });
+    for (const it of d.items) {
+      B.push({ t: "h3", text: `${DEV_KINDS[it.kind]}: ${it.title}` });
+      B.push({ t: "kv", rows: [["How often", `${DEV_PATTERNS[it.pattern]}${it.self_report_only ? " · rests on your own account only; no session record shows it" : ""}`]] });
+      if (it.what_stood_out.trim()) B.push({ t: "p", label: "What stood out", text: it.what_stood_out.trim() });
+      B.push({ t: "p", label: "A moment from your engagement", text: it.moment.trim() });
+      quotes(it.citations);
+      if (it.counterexamples.length) { B.push({ t: "p", label: "A moment that points the other way", text: it.counterexample_note.trim() }); quotes(it.counterexamples); }
+      if (it.for_your_consideration.trim()) B.push({ t: "p", label: "For your consideration", text: it.for_your_consideration.trim() });
+      if (it.something_to_try.trim()) B.push({ t: "p", label: "Something to try", text: it.something_to_try.trim() });
+      if (it.keep_going.trim()) B.push({ t: "p", label: "Keep going", text: it.keep_going.trim() });
     }
+    if (d.closing.trim()) B.push({ t: "p", label: "Looking ahead", text: d.closing.trim() });
+  };
+  const development = () => {
+    const forCandidate = "This part is about your growth as a coach, and it is separate from the certification outcome further down. Every coach receives it, including every certified coach. Each point comes from real moments in your engagement, quoted word for word with their source.";
+    if (internal) {
+      if (dev) renderDev(dev, "Development review (as drafted for the candidate)", "Drafted by the AI and kept exactly as produced. Every point below kept at least one quote that was found word for word in the sources; points without one were removed. It is separate from the certification outcome.");
+      if (edited) renderDev(edited, "Development review as edited for the candidate", `Grouped and edited by ${editedBy} from the AI draft above, which is unchanged. This is the version the candidate report shows. Every quote was checked word for word against the stored evidence when it was saved. It changes no rating and is not a decision.`);
+    } else if (edited ?? dev) renderDev((edited ?? dev)!, "Your development review", forCandidate);
     // The earlier, shorter lists. Always in the internal report; in the candidate report only when
     // this version has no development review, and then only points that kept a verified quote.
-    if (!internal && dev) return;
+    if (!internal && (edited ?? dev)) return;
     const growth = r.growth_feedback.filter((g) => internal || g.citations.length > 0);
     if (r.strengths.length) {
       B.push({ t: "h2", text: "Strengths" });
@@ -295,6 +301,7 @@ export function reportBlocks(input: ReportInput, kind: ReportKind) {
     ] : [
       `Built from ${produced}. The ratings, findings and outcome are the same as in the reviewers' internal record.`,
       "Left out: reviewers' private notes and internal deliberation, the internal review checklist, and links to private source files.",
+      ...(edited ? [`The development review was grouped and edited by ${editedBy} from the AI's draft. Its quotes were checked word for word against the evidence when it was saved, and it changes no rating.`] : []),
       m.withheld.length ? `${m.withheld.length} excerpt${m.withheld.length === 1 ? " is" : "s are"} withheld as client-sensitive. Each still shows its source and position, and the reading it supports is unchanged.` : "No excerpt has been withheld.",
     ] });
   };

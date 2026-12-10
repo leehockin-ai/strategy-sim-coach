@@ -16,7 +16,7 @@ import {
 } from "@/lib/engagement-assessment";
 import { blocksToMarkdown, candidateCitations, reportBlocks } from "@/lib/engagement-report";
 import { signOffBlocker, type Readiness } from "@/lib/engagement-readiness";
-import { DevelopmentDraft, ReadinessPanel, VersionComparison, reportExtrasFor } from "@/components/EngagementReadiness";
+import { DevelopmentDraft, DevelopmentEditor, ReadinessPanel, VersionComparison, reportExtrasFor } from "@/components/EngagementReadiness";
 
 const FIELD = "mt-1 w-full border border-ink bg-paper px-2 py-1.5 text-sm";
 const BTN = "border border-ink px-3 py-1.5 text-sm hover:bg-secondary disabled:opacity-50";
@@ -463,7 +463,7 @@ function ReviewArea({ c, current, reviews, assessments, segments, refresh, extra
     if (!severity) delete next[key]; else next[key] = { severity, note };
     setReport({ findings: next as ReportExtras["findings"] });
   };
-  const excerpts = useMemo(() => candidateCitations(r), [r]);
+  const excerpts = useMemo(() => candidateCitations(r, mine ? reportOf(mine.report) : undefined), [r, mine]);
   const withheldCount = excerpts.filter((x) => rep.redactions[x.key]).length;
   const toggleRedaction = (key: string) => { const next = { ...rep.redactions }; if (next[key]) delete next[key]; else next[key] = { reason: "Client-sensitive" }; setReport({ redactions: next }); };
   const canSign = rep.outcome !== "undecided" && rep.stage === "final";
@@ -566,6 +566,7 @@ function ReviewArea({ c, current, reviews, assessments, segments, refresh, extra
       </section>
 
       <DevelopmentDraft review={r.development_review} />
+      <DevelopmentEditor ai={r.development_review} value={rep.development_edit} onChange={(next) => setReport({ development_edit: next })} segments={segments} reviewerName={form.reviewerName} />
 
       <section className="border border-ink p-5 space-y-4" aria-label="Your review">
         <h2 className={H2}>Your review</h2>

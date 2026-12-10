@@ -3,7 +3,7 @@
 // Callers must already have verified the reviewer/admin role.
 import { z } from "zod";
 import { EvidenceFileError, extractEvidence, LIMITS, MIME, segmentText, type ArchiveChild, type Extracted } from "./engagement-extract";
-import { adminOf, aiGate, applyGuards, assembleEvidence, AUTHORIZATION_STATEMENT, EMPTY_REPORT, metadataOf, reviewSchema, SOURCE_CLASS_KEYS, type EvidenceRow, type ReviewInput } from "./engagement-assessment";
+import { adminOf, aiGate, applyGuards, assembleEvidence, checkDevelopmentEdit, AUTHORIZATION_STATEMENT, EMPTY_REPORT, metadataOf, reviewSchema, SOURCE_CLASS_KEYS, type EvidenceRow, type ReviewInput } from "./engagement-assessment";
 import { inventoryForModel, readinessOf, readinessSchema, readinessSummary, itemLine, signOffBlocker } from "./engagement-readiness";
 import { METHODOLOGY_VERSION, RUBRIC_VERSION, THRESHOLDS } from "./engagement-rubric";
 
@@ -179,8 +179,17 @@ export async function saveReview(client: Client, input: ReviewInput) {
   }
   // Evidence Readiness Gate: a final sign-off needs every open gap settled or a written waiver.
   if (d.signedOff) { const blocker = signOffBlocker(readinessOf(c.readiness), d.report?.gap_waiver ?? ""); if (blocker) throw new Error(blocker); }
+  // An edited development review is saved only if every quote is still word for word in the evidence.
+  let report = d.report ?? EMPTY_REPORT;
+  if (report.development_edit) {
+    const ev = await client.from("engagement_evidence").select("*").eq("case_id", d.caseId).order("seq").limit(500);
+    if (ev.error) throw new Error("The evidence could not be loaded to check the quotes, so nothing was saved.");
+    const checked = checkDevelopmentEdit(report.development_edit, assembleEvidence(ev.data as EvidenceRow[], Number.MAX_SAFE_INTEGER).index);
+    if (checked.problems.length) throw new Error(checked.problems[0]!);
+    report = { ...report, development_edit: checked.resolved };
+  }
   const r = await client.from("engagement_reviews").insert({ case_id: d.caseId, assessment_id: d.assessmentId, decision: d.decision, overrides: d.overrides, flag_resolutions: d.flagResolutions,
-    candidate_feedback: d.candidateFeedback, reviewer_note: d.reviewerNote, evidence_request: d.evidenceRequest, signed_off: d.signedOff, reviewer_name: d.reviewerName, admin_snapshot: adminOf(c.admin_requirements), report: d.report ?? EMPTY_REPORT }).select("id,created_at").single();
+    candidate_feedback: d.candidateFeedback, reviewer_note: d.reviewerNote, evidence_request: d.evidenceRequest, signed_off: d.signedOff, reviewer_name: d.reviewerName, admin_snapshot: adminOf(c.admin_requirements), report }).select("id,created_at").single();
   if (r.error) throw new Error("Your review could not be saved. Nothing was changed; try again.");
   return r.data;
 }

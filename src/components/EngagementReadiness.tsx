@@ -3,7 +3,7 @@
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { saveEngagementReadiness } from "@/lib/engagement.functions";
-import { DEV_KINDS, DEV_PATTERNS, RECOMMENDATION_LABEL, type DevelopmentReview, type EvidenceRow, type GuardedAssessment } from "@/lib/engagement-assessment";
+import { DEV_KINDS, DEV_PATTERNS, RECOMMENDATION_LABEL, normalizeQuote, type DevelopmentEdit, type DevelopmentEditItem, type DevelopmentReview, type EvidenceRow, type GuardedAssessment } from "@/lib/engagement-assessment";
 import {
   COMPLETENESS, EMPTY_SOURCE_NOTE, ITEM_KINDS, ITEM_STATUSES, MATERIALITY, ORIGIN, VISUALS, compareVersions, ratingMove, readinessSummary, sourceFacts, sourceLine,
   type ExpectedItem, type Readiness, type SourceNote, type VersionSide,
@@ -166,6 +166,91 @@ export function DevelopmentDraft({ review }: { review: DevelopmentReview | undef
         </li>
       ))}</ul>
       <p className="text-xs text-muted-foreground">The full wording, with counterexamples and reflection prompts, is in the candidate report preview. It is a draft until a reviewer approves it.</p>
+    </section>
+  );
+}
+
+// ── Reviewer-edited development draft (candidate report only; the AI result is never changed) ──
+const citeText = (list: DevelopmentEditItem["citations"]) => list.map((c) => `${c.segment_id} | ${c.quote}`).join("\n");
+const parseCites = (text: string): DevelopmentEditItem["citations"] => text.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const at = l.indexOf("|"); return at < 0 ? { segment_id: "", quote: l } : { segment_id: l.slice(0, at).trim().replace(/^\[|\]$/g, ""), quote: l.slice(at + 1).trim().replace(/^[“"]|[”"]$/g, "") }; }).slice(0, 8);
+const BLANK_ITEM: DevelopmentEditItem = { kind: "strength", title: "", pattern: "isolated", what_stood_out: "", moment: "", citations: [], counterexamples: [], counterexample_note: "", for_your_consideration: "", something_to_try: "", keep_going: "" };
+
+export function DevelopmentEditor({ ai, value, onChange, segments, reviewerName }: {
+  ai: DevelopmentReview | undefined; value: DevelopmentEdit | null; onChange: (next: DevelopmentEdit | null) => void;
+  segments: Map<string, { text: string; locator: string }>; reviewerName: string;
+}) {
+  const [raw, setRaw] = useState<Record<string, string>>({});
+  const fromAi = (): DevelopmentEdit => ({ opening: (ai?.opening ?? "").replace("Your Strategyzer Coaching & Development Review", "").trim(), closing: ai?.closing ?? "", edited_by: reviewerName,
+    items: (ai?.items ?? []).map(({ self_report_only: _s, ...it }) => ({ ...it, citations: it.citations.map((c) => ({ segment_id: c.segment_id, quote: c.quote })), counterexamples: it.counterexamples.map((c) => ({ segment_id: c.segment_id, quote: c.quote })) })) });
+  const found = (c: { segment_id: string; quote: string }) => { const seg = segments.get(c.segment_id); const q = normalizeQuote(c.quote); return !!seg && q.length >= 12 && normalizeQuote(seg.text).includes(q); };
+  if (!value) return (
+    <section className="border border-ink p-5 space-y-2" aria-label="Edited development draft">
+      <h2 className={H2}>Development draft for the candidate</h2>
+      <p className="text-sm">The candidate report currently shows the AI's draft as it is. You can make your own version: regroup the points, rewrite them and choose the quotes. The AI's result stays untouched and still appears in the internal report.</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={BTN} disabled={!ai?.items.length} onClick={() => { setRaw({}); onChange(fromAi()); }}>Start from the AI draft</button>
+        <button type="button" className={BTN} onClick={() => { setRaw({}); onChange({ opening: "", closing: "", edited_by: reviewerName, items: [{ ...BLANK_ITEM }] }); }}>Start from a blank draft</button>
+      </div>
+    </section>
+  );
+  const set = (patch: Partial<DevelopmentEdit>) => onChange({ ...value, ...patch });
+  const setItem = (i: number, patch: Partial<DevelopmentEditItem>) => set({ items: value.items.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+  const move = (i: number, by: number) => { const items = [...value.items]; const [x] = items.splice(i, 1); items.splice(i + by, 0, x!); setRaw({}); set({ items }); };
+  const cites = (i: number, field: "citations" | "counterexamples", label: string) => {
+    const key = `${i}:${field}`, list = value.items[i]![field];
+    return (
+      <div>
+        <label className="block">{label} <span className="text-muted-foreground">(one per line: passage, a bar, then the exact words — for example E3.27 | that's a great sample size already)</span>
+          <textarea value={raw[key] ?? citeText(list)} onChange={(e) => { setRaw({ ...raw, [key]: e.target.value }); setItem(i, { [field]: parseCites(e.target.value) }); }} rows={Math.max(2, list.length + 1)} className={`${FIELD} font-mono text-xs`} />
+        </label>
+        <ul className="mt-1 text-xs space-y-0.5" aria-live="polite">{list.map((c, j) => { const ok = found(c); return <li key={j} className={ok ? "text-muted-foreground" : "text-destructive font-medium"}>{ok ? `Found word for word in ${c.segment_id}${segments.get(c.segment_id)?.locator ? ` · ${segments.get(c.segment_id)!.locator}` : ""}` : `Not found in ${c.segment_id || "(no passage given)"}: check the passage and the exact words`}</li>; })}</ul>
+      </div>
+    );
+  };
+  const text = (i: number, field: "what_stood_out" | "moment" | "counterexample_note" | "for_your_consideration" | "something_to_try" | "keep_going", label: string, rows = 2) => (
+    <label className="block">{label}<textarea value={value.items[i]![field]} onChange={(e) => setItem(i, { [field]: e.target.value })} rows={rows} className={FIELD} /></label>
+  );
+  const bad = value.items.reduce((n, it) => n + [...it.citations, ...it.counterexamples].filter((c) => !found(c)).length, 0);
+  return (
+    <section className="border border-ink p-5 space-y-4 text-sm" aria-label="Edited development draft">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className={H2}>Development draft for the candidate — your edited version</h2>
+        <span className="chip chip-filled">{value.items.length} point{value.items.length === 1 ? "" : "s"}</span>
+        {bad > 0 && <span className="chip chip-filled">{bad} quote{bad === 1 ? "" : "s"} not found</span>}
+      </div>
+      <p>This is what the candidate report will show once you save your review. It changes no rating and is not a decision. The AI's own draft stays as it is in the internal report. Every quote is checked against the stored evidence again when you save.</p>
+      <label className="block">What stood out (opening)<textarea value={value.opening} onChange={(e) => set({ opening: e.target.value })} rows={3} className={FIELD} /></label>
+      <ol className="space-y-4">
+        {value.items.map((it, i) => (
+          <li key={i} aria-label={`Development point ${i + 1}`} className="border border-ink p-3 space-y-3">
+            <div className="grid gap-3 md:grid-cols-4">
+              <label className="block">Kind<select value={it.kind} onChange={(e) => setItem(i, { kind: e.target.value as DevelopmentEditItem["kind"] })} className={FIELD}>{options(DEV_KINDS)}</select></label>
+              <label className="block md:col-span-2">Title<input value={it.title} onChange={(e) => setItem(i, { title: e.target.value })} maxLength={200} className={FIELD} /></label>
+              <label className="block">How often<select value={it.pattern} onChange={(e) => setItem(i, { pattern: e.target.value as DevelopmentEditItem["pattern"] })} className={FIELD}>{options(DEV_PATTERNS)}</select></label>
+            </div>
+            {text(i, "what_stood_out", "What stood out")}
+            {text(i, "moment", "Moments from the engagement", 4)}
+            {cites(i, "citations", "Quotes")}
+            {cites(i, "counterexamples", "Quotes that point the other way")}
+            {text(i, "counterexample_note", "What those show")}
+            {text(i, "for_your_consideration", "For your consideration")}
+            {text(i, "something_to_try", "Something to try", 3)}
+            {text(i, "keep_going", "Keep going")}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={BTN} disabled={i === 0} onClick={() => move(i, -1)}>Move up</button>
+              <button type="button" className={BTN} disabled={i === value.items.length - 1} onClick={() => move(i, 1)}>Move down</button>
+              <button type="button" className={BTN} onClick={() => { setRaw({}); set({ items: value.items.filter((_, j) => j !== i) }); }}>Remove this point</button>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <label className="block">Looking ahead (closing)<textarea value={value.closing} onChange={(e) => set({ closing: e.target.value })} rows={3} className={FIELD} /></label>
+      <div className="flex flex-wrap items-end gap-3">
+        <button type="button" className={BTN} onClick={() => { setRaw({}); set({ items: [...value.items, { ...BLANK_ITEM }] }); }}>Add a point</button>
+        <label className="block">Edited by<input value={value.edited_by} onChange={(e) => set({ edited_by: e.target.value })} maxLength={160} className={FIELD} /></label>
+        <button type="button" className={BTN} onClick={() => { setRaw({}); onChange(null); }}>Discard my version and show the AI draft</button>
+      </div>
+      <p className="text-xs text-muted-foreground">Nothing is stored until you choose "Save review" below. Each save is a new entry, so earlier versions of this draft are kept.</p>
     </section>
   );
 }

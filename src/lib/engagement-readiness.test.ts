@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CRITERION_KEYS } from "./engagement-rubric";
-import { EMPTY_ADMIN, EMPTY_METADATA, EMPTY_REPORT, applyGuards, assembleEvidence, type EvidenceRow, type RawAssessment, type ReviewRow, type SourceClass } from "./engagement-assessment";
+import { EMPTY_ADMIN, EMPTY_METADATA, EMPTY_REPORT, applyGuards, assembleEvidence, checkDevelopmentEdit, developmentFromEdit, type DevelopmentEdit, type EvidenceRow, type RawAssessment, type ReviewRow, type SourceClass } from "./engagement-assessment";
 import { segmentText } from "./engagement-extract";
 import { CANDIDATE_TITLE, blocksToMarkdown, reportBlocks, type ReportInput } from "./engagement-report";
 import { EMPTY_READINESS, EMPTY_SOURCE_NOTE, compareVersions, inventoryForModel, readinessOf, readinessSummary, signOffBlocker, sourceFacts, sourceLine, type ExpectedItem, type Readiness } from "./engagement-readiness";
@@ -118,5 +118,32 @@ describe("readiness and version comparison in the reports", () => {
     const internal = md(withAll, "reviewer");
     expect(internal).toContain("## Changes from AI version 1 to version 2");
     expect(internal).toContain("Weakness shown in evidence → Demonstrated");
+  });
+});
+
+describe("reviewer-edited development draft", () => {
+  const edit = (over: Partial<DevelopmentEdit["items"][number]> = {}): DevelopmentEdit => ({ opening: "Edited opening.", closing: "Edited closing.", edited_by: "Lee", items: [{ kind: "opportunity", title: "GROUPED POINT", pattern: "repeated", what_stood_out: "w", moment: "Two moments.", citations: [Q.rewrite, Q.ask], counterexamples: [Q.know], counterexample_note: "You also asked.", for_your_consideration: "c", something_to_try: "\"What did they say?\"", keep_going: "k", ...over }] });
+  it("accepts only quotes that are word for word in the stored evidence, and a habit only with two passages", () => {
+    const ok = checkDevelopmentEdit(edit(), index);
+    expect(ok.problems).toEqual([]);
+    expect(ok.resolved.items[0]!.citations[0]).toMatchObject({ seq: 1, locator: "00:19:05", sourceClass: "session_record" });
+    expect(checkDevelopmentEdit(edit({ citations: [Q.rewrite, Q.fake] }), index).problems[0]).toMatch(/was not found word for word in E1\.1/);
+    expect(checkDevelopmentEdit(edit({ citations: [Q.rewrite] }), index).problems[0]).toMatch(/needs quotes from at least two different passages/);
+    expect(checkDevelopmentEdit(edit({ citations: [], pattern: "isolated" }), index).problems[0]).toMatch(/add at least one quote/);
+    expect(checkDevelopmentEdit(edit({ counterexamples: [Q.fake] }), index).problems).toHaveLength(1);
+  });
+  it("shows the edited draft to the candidate and keeps the AI's own draft, ratings and result unchanged in the internal report", () => {
+    const base = input();
+    const before = JSON.stringify(base.result);
+    const saved = review({}, { development_edit: checkDevelopmentEdit(edit(), index).resolved });
+    const candidate = md({ ...base, review: saved }, "candidate"), internal = md({ ...base, review: saved }, "reviewer");
+    expect(candidate).toContain("GROUPED POINT");
+    expect(candidate).toContain('"let me just rewrite that job statement for you" — E1 Source 1, 00:19:05');
+    expect(candidate).toContain("grouped and edited by Lee");
+    expect(candidate).not.toContain("Asking before offering wording");
+    for (const text of ["## Development review (as drafted for the candidate)", "Asking before offering wording", "## Development review as edited for the candidate", "GROUPED POINT"]) expect(internal).toContain(text);
+    expect(JSON.stringify(base.result)).toBe(before);
+    expect(reportBlocks({ ...base, review: saved }, "candidate").model.criteria.map((x) => x.final)).toEqual(reportBlocks(base, "candidate").model.criteria.map((x) => x.final));
+    expect(developmentFromEdit({ ...edit(), items: [{ ...edit().items[0]!, citations: [Q.rewrite] }] })).toBeNull();
   });
 });

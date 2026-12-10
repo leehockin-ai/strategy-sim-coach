@@ -300,6 +300,43 @@ export const OUTCOME_KEYS = Object.keys(OUTCOMES) as [Outcome, ...Outcome[]];
 export const SEVERITIES = { development_opportunity: "Development opportunity", clarification_needed: "Clarification needed", potential_blocker: "Potential accreditation blocker" } as const;
 export type Severity = keyof typeof SEVERITIES;
 export const SEVERITY_KEYS = Object.keys(SEVERITIES) as [Severity, ...Severity[]];
+// A reviewer's edited version of the AI's development review, for the candidate report only. The AI
+// result is never changed. Quotes are re-verified against the stored evidence on every save.
+const editCite = z.object({ segment_id: z.string().trim().min(1).max(40), quote: z.string().trim().min(1).max(400), evidenceId: z.string().optional(), seq: z.number().optional(), sourceName: z.string().optional(), sourceClass: z.string().optional(), locator: z.string().optional() }).strict();
+const editItem = z.object({
+  kind: z.enum(["strength", "opportunity"]), title: z.string().trim().max(200), pattern: z.enum(["repeated", "isolated"]), what_stood_out: z.string().max(2000), moment: z.string().max(3000),
+  citations: z.array(editCite).max(8), counterexamples: z.array(editCite).max(8), counterexample_note: z.string().max(1500), for_your_consideration: z.string().max(1500), something_to_try: z.string().max(2500), keep_going: z.string().max(1000),
+}).strict();
+export const developmentEditSchema = z.object({ opening: z.string().max(3000), closing: z.string().max(3000), items: z.array(editItem).max(12), edited_by: z.string().trim().max(160) }).strict();
+export type DevelopmentEdit = z.infer<typeof developmentEditSchema>;
+export type DevelopmentEditItem = DevelopmentEdit["items"][number];
+/** Checks an edited development review against the evidence index and fills in each quote's source. */
+export function checkDevelopmentEdit(edit: DevelopmentEdit, index: Map<string, IndexedSegment>): { problems: string[]; resolved: DevelopmentEdit } {
+  const problems: string[] = [];
+  const resolve = (list: DevelopmentEditItem["citations"], where: string) => list.map((c) => {
+    const v = verifyCitation(c, index);
+    if (!v) { problems.push(`${where}: the quote "${c.quote.slice(0, 60)}${c.quote.length > 60 ? "…" : ""}" was not found word for word in ${c.segment_id}.`); return { segment_id: c.segment_id, quote: c.quote }; }
+    return v;
+  });
+  const items = edit.items.map((it, i) => {
+    const where = `Development point ${i + 1}${it.title ? ` (${it.title})` : ""}`;
+    if (!it.title) problems.push(`${where}: add a title.`);
+    if (!it.moment.trim()) problems.push(`${where}: describe the moment it comes from.`);
+    const citations = resolve(it.citations, where), counterexamples = resolve(it.counterexamples, where);
+    if (!it.citations.length) problems.push(`${where}: add at least one quote from the evidence.`);
+    if (it.pattern === "repeated" && new Set(it.citations.map((c) => c.segment_id.trim())).size < 2) problems.push(`${where}: "seen more than once" needs quotes from at least two different passages.`);
+    return { ...it, citations, counterexamples };
+  });
+  return { problems, resolved: { ...edit, items } };
+}
+/** The edited review in the same shape as the AI's, using only quotes that carry a resolved source. */
+export function developmentFromEdit(edit: DevelopmentEdit | null | undefined): DevelopmentReview | null {
+  if (!edit || !edit.items.length) return null;
+  const full = (list: DevelopmentEditItem["citations"]) => list.filter((c) => typeof c.seq === "number" && c.sourceClass && c.sourceClass in SOURCE_CLASSES).map((c) => ({ segment_id: c.segment_id, quote: c.quote, evidenceId: c.evidenceId ?? "", seq: c.seq!, sourceName: c.sourceName ?? "", sourceClass: c.sourceClass as SourceClass, locator: c.locator ?? "" }));
+  const items = edit.items.map((it) => { const citations = full(it.citations); return { ...it, citations, counterexamples: full(it.counterexamples), self_report_only: citations.length > 0 && citations.every((c) => SOURCE_CLASSES[c.sourceClass].basis === "self_report") }; }).filter((it) => it.citations.length > 0);
+  return items.length ? { opening: edit.opening, items, closing: edit.closing } : null;
+}
+
 export const reportSchema = z.object({
   outcome: z.enum(OUTCOME_KEYS), stage: z.enum(["proposed", "final"]), validator: z.string().trim().max(120),
   scope: z.string().max(4000), rationale: z.string().max(8000), next_steps: z.string().max(4000),
@@ -308,9 +345,10 @@ export const reportSchema = z.object({
   candidate_approved: z.boolean(),
   /** Why the outcome can be decided although evidence gaps are open. Required for sign-off; see engagement-readiness.ts. */
   gap_waiver: z.string().max(4000),
+  development_edit: developmentEditSchema.nullable(),
 }).strict();
 export type ReportExtras = z.infer<typeof reportSchema>;
-export const EMPTY_REPORT: ReportExtras = { outcome: "undecided", stage: "final", validator: "", scope: "", rationale: "", next_steps: "", findings: {}, redactions: {}, candidate_approved: false, gap_waiver: "" };
+export const EMPTY_REPORT: ReportExtras = { outcome: "undecided", stage: "final", validator: "", scope: "", rationale: "", next_steps: "", findings: {}, redactions: {}, candidate_approved: false, gap_waiver: "", development_edit: null };
 export function reportOf(value: unknown): ReportExtras { const p = reportSchema.safeParse({ ...EMPTY_REPORT, ...(value && typeof value === "object" ? value : {}) }); return p.success ? p.data : EMPTY_REPORT; }
 /** Stable key for one verified excerpt, so a redaction follows it wherever it is quoted. */
 export const citationKey = (c: { segment_id: string; quote: string }) => `${c.segment_id}#${contentHash(normalizeQuote(c.quote))}`;
