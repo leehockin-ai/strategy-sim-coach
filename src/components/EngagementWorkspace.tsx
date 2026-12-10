@@ -9,11 +9,12 @@ import {
   runEngagementAssessment, saveEngagementReview, setEngagementEvidenceExcluded, updateEngagementCase,
 } from "@/lib/engagement.functions";
 import {
-  ADMIN_STATUS_LABEL, AUTHORIZATION_STATEMENT, DECISIONS, RECOMMENDATION_LABEL, SOURCE_CLASSES, SOURCE_CLASS_KEYS, STATUSES, STATUS_LABEL,
-  adminSummary, carriedOverrides, evidenceRequestDraft, openFlags, reviewBriefMarkdown, segmentId,
+  ADMIN_STATUS_LABEL, AUTHORIZATION_STATEMENT, DECISIONS, EMPTY_REPORT, OUTCOMES, OUTCOME_KEYS, RECOMMENDATION_LABEL, SEVERITIES, SEVERITY_KEYS, SOURCE_CLASSES, SOURCE_CLASS_KEYS, STATUSES, STATUS_LABEL,
+  adminSummary, carriedOverrides, decisionFor, evidenceRequestDraft, openFlags, reportOf, reviewBriefMarkdown, segmentId,
   type AdminRequirements, type CaseMetadata, type Citation, type Coverage, type Decision, type EvidenceRow, type Flag,
-  type GuardedAssessment, type GuardedCriterion, type ReviewRow, type SourceClass, type Status,
+  type GuardedAssessment, type GuardedCriterion, type ReportExtras, type ReviewRow, type Severity, type SourceClass, type Status,
 } from "@/lib/engagement-assessment";
+import { blocksToMarkdown, candidateCitations, reportBlocks } from "@/lib/engagement-report";
 
 const FIELD = "mt-1 w-full border border-ink bg-paper px-2 py-1.5 text-sm";
 const BTN = "border border-ink px-3 py-1.5 text-sm hover:bg-secondary disabled:opacity-50";
@@ -389,7 +390,13 @@ function Quote({ c, segments }: { c: Citation & { about?: string; stance?: strin
   );
 }
 
-type FormState = { overrides: Record<string, { status: Status; note: string }>; resolutions: Record<string, { resolution: "accepted" | "overridden" | "dismissed"; note: string }>; candidateFeedback: string; evidenceRequest: string; reviewerNote: string; decision: Decision; signedOff: boolean; reviewerName: string };
+type FormState = { overrides: Record<string, { status: Status; note: string }>; resolutions: Record<string, { resolution: "accepted" | "overridden" | "dismissed"; note: string }>; candidateFeedback: string; evidenceRequest: string; reviewerNote: string; report: ReportExtras; signedOff: boolean; reviewerName: string };
+/** How a saved review reads in lists: the human outcome when there is one, otherwise the older status. */
+export function reviewLabel(x: { decision: string; signed_off: boolean; report?: unknown }) {
+  const rep = reportOf(x.report);
+  if (rep.outcome === "undecided") return `${DECISIONS[x.decision as Decision] ?? x.decision}${x.signed_off ? " · signed off" : ""}`;
+  return `${OUTCOMES[rep.outcome]}${rep.stage === "proposed" ? " · proposed, not a decision" : x.signed_off ? " · signed off" : " · not signed off"}`;
+}
 
 function ReviewArea({ c, current, reviews, assessments, segments, refresh }: {
   c: { id: string; label: string; candidate_ref: string; data_basis: string; metadata: CaseMetadata; admin_requirements: AdminRequirements };
@@ -402,8 +409,8 @@ function ReviewArea({ c, current, reviews, assessments, segments, refresh }: {
   const mine = reviews.filter((x) => x.assessment_id === current.id).at(-1) ?? null;
   const carried = useMemo(() => carriedOverrides(reviews, versionOf), [reviews]); // eslint-disable-line react-hooks/exhaustive-deps
   const initial = (): FormState => mine
-    ? { overrides: mine.overrides ?? {}, resolutions: (mine.flag_resolutions ?? {}) as FormState["resolutions"], candidateFeedback: mine.candidate_feedback, evidenceRequest: mine.evidence_request, reviewerNote: mine.reviewer_note, decision: mine.decision, signedOff: mine.signed_off, reviewerName: mine.reviewer_name }
-    : { overrides: Object.fromEntries(Object.entries(carried).map(([k, v]) => [k, { status: v.status, note: v.note }])), resolutions: {}, candidateFeedback: reviews.at(-1)?.candidate_feedback || r.candidate_feedback_draft, evidenceRequest: evidenceRequestDraft(r), reviewerNote: "", decision: "in_progress", signedOff: false, reviewerName: reviews.at(-1)?.reviewer_name ?? "" };
+    ? { overrides: mine.overrides ?? {}, resolutions: (mine.flag_resolutions ?? {}) as FormState["resolutions"], candidateFeedback: mine.candidate_feedback, evidenceRequest: mine.evidence_request, reviewerNote: mine.reviewer_note, report: reportOf(mine.report), signedOff: mine.signed_off, reviewerName: mine.reviewer_name }
+    : { overrides: Object.fromEntries(Object.entries(carried).map(([k, v]) => [k, { status: v.status, note: v.note }])), resolutions: {}, candidateFeedback: reviews.at(-1)?.candidate_feedback || r.candidate_feedback_draft, evidenceRequest: evidenceRequestDraft(r), reviewerNote: "", report: { ...EMPTY_REPORT, scope: reportOf(reviews.at(-1)?.report).scope, findings: reportOf(reviews.at(-1)?.report).findings }, signedOff: false, reviewerName: reviews.at(-1)?.reviewer_name ?? "" };
   const [form, setForm] = useState<FormState>(initial);
   const [dirty, setDirty] = useState(false), [showAll, setShowAll] = useState(false);
   const [state, setState] = useState<{ busy: boolean; note: string | null; bad?: boolean }>({ busy: false, note: null });
@@ -426,7 +433,7 @@ function ReviewArea({ c, current, reviews, assessments, segments, refresh }: {
   async function submit() {
     setState({ busy: true, note: null });
     try {
-      await save({ data: { caseId: c.id, assessmentId: current.id, decision: form.decision, overrides: form.overrides as any, flagResolutions: form.resolutions, candidateFeedback: form.candidateFeedback, reviewerNote: form.reviewerNote, evidenceRequest: form.evidenceRequest, signedOff: form.signedOff, reviewerName: form.reviewerName } });
+      await save({ data: { caseId: c.id, assessmentId: current.id, decision: decisionFor(form.report, form.signedOff), report: form.report, overrides: form.overrides as any, flagResolutions: form.resolutions, candidateFeedback: form.candidateFeedback, reviewerNote: form.reviewerNote, evidenceRequest: form.evidenceRequest, signedOff: form.signedOff, reviewerName: form.reviewerName } });
       setDirty(false); await refresh(); setState({ busy: false, note: "Review saved as a new entry. Earlier entries are kept." });
     } catch (e) {
       let text = message(e, "Your review could not be saved. Your entries are still here.");
@@ -440,7 +447,24 @@ function ReviewArea({ c, current, reviews, assessments, segments, refresh }: {
     catch { setCopied("Copying isn't allowed in this browser. Use Download instead."); }
   }
   const slug = c.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "case";
-  const signoffError = form.signedOff && form.decision !== "approve" ? "Sign-off is only possible when you approve the assessment." : form.signedOff && !form.reviewerName.trim() ? "Add your name to sign off." : form.decision === "request_evidence" && !form.evidenceRequest.trim() ? "Say what evidence you are requesting." : null;
+  const rep = form.report;
+  const setReport = (patch: Partial<ReportExtras>) => {
+    const next = { ...rep, ...patch };
+    const canSign = next.outcome !== "undecided" && next.stage === "final";
+    update({ report: { ...next, candidate_approved: canSign && form.signedOff && next.candidate_approved }, signedOff: canSign && form.signedOff });
+  };
+  const setFinding = (key: string, severity: Severity | "", note: string) => {
+    const next = { ...rep.findings } as Record<string, { severity: Severity; note: string }>;
+    if (!severity) delete next[key]; else next[key] = { severity, note };
+    setReport({ findings: next as ReportExtras["findings"] });
+  };
+  const excerpts = useMemo(() => candidateCitations(r), [r]);
+  const withheldCount = excerpts.filter((x) => rep.redactions[x.key]).length;
+  const toggleRedaction = (key: string) => { const next = { ...rep.redactions }; if (next[key]) delete next[key]; else next[key] = { reason: "Client-sensitive" }; setReport({ redactions: next }); };
+  const canSign = rep.outcome !== "undecided" && rep.stage === "final";
+  const savedReport = reportOf(mine?.report);
+  const reportInput = { label: c.label, candidateRef: c.candidate_ref, dataBasis: c.data_basis, metadata: c.metadata, admin: c.admin_requirements, version: current.version, rubricVersion: current.rubric_version, model: current.model, createdAt: current.created_at, result: r, coverage: current.coverage, guardReport: current.guard_report, review: mine };
+  const signoffError = form.signedOff && !form.reviewerName.trim() ? "Add your name to sign off." : rep.outcome === "additional_evidence" && rep.stage === "final" && !form.evidenceRequest.trim() ? "Say what evidence you are requesting." : Object.values(rep.findings).some((f) => f?.severity === "potential_blocker" && !f.note.trim()) ? "Say why a finding could be an accreditation blocker." : null;
 
   return (
     <div className="space-y-8">
@@ -449,7 +473,7 @@ function ReviewArea({ c, current, reviews, assessments, segments, refresh }: {
           <div className="flex flex-wrap items-center gap-2 mb-3">
             <span className="chip">AI draft · version {current.version}</span>
             <span className="chip">Not a decision</span>
-            {mine && <span className="chip chip-filled">{DECISIONS[mine.decision]}{mine.signed_off ? ` · signed off by ${mine.reviewer_name}` : ""}</span>}
+            {mine && <span className="chip chip-filled">{reviewLabel(mine)}{mine.reviewer_name ? ` · ${mine.reviewer_name}` : ""}</span>}
           </div>
           <h2 className="text-2xl tracking-tight">{r.brief.headline}</h2>
           <p className="mt-3 text-sm max-w-3xl">{r.brief.engagement_summary}</p>
@@ -502,6 +526,7 @@ function ReviewArea({ c, current, reviews, assessments, segments, refresh }: {
         ))}
         {r.criteria.filter((x) => showAll || flaggedKeys.includes(x.key) || !!form.overrides[x.key]).map((x) => (
           <CriterionCard key={x.key} x={x} flags={r.flags.filter((f) => f.criterionKey === x.key)} resolutions={form.resolutions} override={form.overrides[x.key]} carried={carried[x.key]} currentVersion={current.version} segments={segments}
+            finding={rep.findings[x.key]} onFinding={(sev, n) => setFinding(x.key, sev, n)}
             onAccept={() => resolve(r.flags.filter((f) => f.criterionKey === x.key), "accepted")} onOverride={(s, n) => setOverride(x.key, s, n)} />
         ))}
       </section>
@@ -548,12 +573,34 @@ function ReviewArea({ c, current, reviews, assessments, segments, refresh }: {
             </label>
           </div>
         </div>
+        <div className="grid gap-5 md:grid-cols-3">
+          <label className="block text-sm">Scope you assessed against <span className="text-muted-foreground">(shown in both reports)</span>
+            <textarea value={rep.scope} onChange={(e) => setReport({ scope: e.target.value })} rows={5} maxLength={4000} className={FIELD} />
+          </label>
+          <label className="block text-sm">Decision rationale <span className="text-muted-foreground">(internal report only)</span>
+            <textarea value={rep.rationale} onChange={(e) => setReport({ rationale: e.target.value })} rows={5} maxLength={8000} className={FIELD} />
+          </label>
+          <label className="block text-sm">Next steps for the candidate <span className="text-muted-foreground">(shown in both reports)</span>
+            <textarea value={rep.next_steps} onChange={(e) => setReport({ next_steps: e.target.value })} rows={5} maxLength={4000} className={FIELD} />
+          </label>
+        </div>
+        <details className="border border-ink p-3">
+          <summary className="cursor-pointer text-sm">Excerpts in the candidate report — {excerpts.length} verified, {withheldCount} withheld</summary>
+          <p className="mt-2 text-xs text-muted-foreground">Tick an excerpt to withhold its wording as client-sensitive. The candidate report still shows where it came from and the reading it supports, so the basis is never hidden. The internal report always shows it in full.</p>
+          <ul className="mt-2 space-y-1.5 max-h-80 overflow-y-auto" tabIndex={0} aria-label="Excerpts that can be withheld">
+            {excerpts.map((x) => <li key={x.key}><label className="flex gap-2 items-start text-sm"><input type="checkbox" checked={!!rep.redactions[x.key]} onChange={() => toggleRedaction(x.key)} className="mt-1" /><span><span className="sr-only">Withhold: </span>“{x.citation.quote}”<span className="block text-xs text-muted-foreground">E{x.citation.seq} {x.citation.sourceName}{x.citation.locator ? `, ${x.citation.locator}` : ""} · {x.where}</span></span></label></li>)}
+          </ul>
+        </details>
         <div className="grid gap-5 md:grid-cols-2">
           <fieldset className="text-sm space-y-1.5">
-            <legend className="font-medium mb-1">Engagement competence — your decision on this assessment</legend>
-            {(Object.keys(DECISIONS) as Decision[]).map((d) => <label key={d} className="flex gap-2 items-start"><input type="radio" name={`decision-${current.id}`} checked={form.decision === d} onChange={() => update({ decision: d, signedOff: d === "approve" ? form.signedOff : false })} className="mt-1" /><span>{DECISIONS[d]}</span></label>)}
+            <legend className="font-medium mb-1">Outcome — your decision on engagement competence</legend>
+            <p className="text-xs text-muted-foreground">Only you decide this. Nothing is chosen automatically and no pass mark exists. A weakness in the evidence is not an automatic "not yet".</p>
+            {OUTCOME_KEYS.map((o) => <label key={o} className="flex gap-2 items-start"><input type="radio" name={`outcome-${current.id}`} checked={rep.outcome === o} onChange={() => setReport({ outcome: o })} className="mt-1" /><span>{OUTCOMES[o]}</span></label>)}
+            <label className="flex gap-2 items-start pt-2"><input type="checkbox" checked={rep.stage === "proposed"} onChange={(e) => setReport({ stage: e.target.checked ? "proposed" : "final" })} className="mt-1" /><span>This is a proposal for another reviewer to validate. It is not a decision and cannot be signed off.</span></label>
+            {rep.stage === "proposed" && <label className="block">Who must validate it<input value={rep.validator} onChange={(e) => setReport({ validator: e.target.value })} maxLength={120} className={FIELD} /></label>}
             <label className="block pt-2">Your name<input value={form.reviewerName} onChange={(e) => update({ reviewerName: e.target.value })} maxLength={120} className={FIELD} /></label>
-            <label className="flex gap-2 items-start pt-1"><input type="checkbox" checked={form.signedOff} disabled={form.decision !== "approve"} onChange={(e) => update({ signedOff: e.target.checked })} className="mt-1" /><span>Sign off this review. This records that I reviewed and approve this assessment of engagement competence. It does not certify the candidate.</span></label>
+            <label className="flex gap-2 items-start pt-1"><input type="checkbox" checked={form.signedOff} disabled={!canSign} onChange={(e) => update({ signedOff: e.target.checked, report: { ...rep, candidate_approved: e.target.checked && rep.candidate_approved } })} className="mt-1" /><span>Sign off this outcome. This records that I reviewed the evidence and decided this outcome for engagement competence. Administrative completion is recorded separately, and nothing is issued or sent.</span></label>
+            <label className="flex gap-2 items-start"><input type="checkbox" checked={rep.candidate_approved} disabled={!form.signedOff} onChange={(e) => setReport({ candidate_approved: e.target.checked })} className="mt-1" /><span>Approve the candidate report. This removes its draft watermark. It is still only downloaded by a reviewer; nothing is sent.</span></label>
           </fieldset>
           <div className="text-sm">
             <div className="font-medium mb-1">Administrative completion — separate, recorded by hand</div>
@@ -564,6 +611,17 @@ function ReviewArea({ c, current, reviews, assessments, segments, refresh }: {
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" onClick={() => void submit()} disabled={state.busy || !!signoffError} className={BTN_PRIMARY}>{state.busy ? "Saving…" : "Save review"}</button>
           <span aria-live="polite" className={`text-sm ${state.bad || signoffError ? "text-destructive" : "text-muted-foreground"}`}>{signoffError ?? state.note ?? (dirty ? "Unsaved changes." : "")}</span>
+        </div>
+        <div className="hairline pt-4 space-y-2" role="group" aria-label="Report packages">
+          <div className={H2}>Report packages</div>
+          <p className="text-sm">Two reports built from the same saved review: {mine ? `${reviewLabel(mine)}, saved ${new Date(mine.created_at).toLocaleString()}` : "no review saved for this AI version yet, so both show the AI draft only"}. {dirty && <strong>You have unsaved changes. Save your review to include them.</strong>}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to="/engagements/$caseId/report/$kind" params={{ caseId: c.id, kind: "reviewer" }} search={{ v: current.version }} className={BTN}>Preview internal reviewer report</Link>
+            <button type="button" className={BTN} onClick={() => saveFile(`internal-reviewer-report-${slug}-v${current.version}.md`, "text/markdown;charset=utf-8", blocksToMarkdown(reportBlocks(reportInput, "reviewer").blocks))}>Download internal report (Markdown)</button>
+            <Link to="/engagements/$caseId/report/$kind" params={{ caseId: c.id, kind: "candidate" }} search={{ v: current.version }} className={BTN}>Preview candidate report</Link>
+            <button type="button" className={BTN} onClick={() => { const out = reportBlocks(reportInput, "candidate"); saveFile(`candidate-report${out.draft ? "-DRAFT" : ""}-${slug}-v${current.version}.md`, "text/markdown;charset=utf-8", blocksToMarkdown(out.blocks)); }}>Download candidate report (Markdown)</button>
+          </div>
+          <p className="text-xs text-muted-foreground">Each preview has a "Print or save as PDF" button. The candidate report is marked DRAFT until an outcome is signed off and the report is approved{mine?.signed_off && savedReport.candidate_approved ? " — it is approved now" : ""}.</p>
         </div>
         <div className="hairline pt-4 flex flex-wrap items-center gap-2">
           <span className="text-sm mr-2">Copy or download — nothing is sent to anyone:</span>
@@ -584,9 +642,10 @@ function StatusDot({ status }: { status: Status }) {
   return <span aria-hidden className={`mt-1 inline-block h-3 w-3 shrink-0 border ${cls}`} />;
 }
 
-function CriterionCard({ x, flags, resolutions, override, carried, currentVersion, segments, onAccept, onOverride }: {
+function CriterionCard({ x, flags, resolutions, override, carried, currentVersion, segments, finding, onFinding, onAccept, onOverride }: {
   x: GuardedCriterion; flags: Flag[]; resolutions: Record<string, { resolution: string }>; override?: { status: Status; note: string };
   carried?: { fromVersion: number | null; by: string }; currentVersion: number; segments: Map<string, { text: string; locator: string; row: EvidenceRow }>;
+  finding?: { severity: Severity; note: string } | undefined; onFinding: (severity: Severity | "", note: string) => void;
   onAccept: () => void; onOverride: (status: Status | "", note: string) => void;
 }) {
   const unresolved = flags.filter((f) => !resolutions[f.id]);
@@ -601,6 +660,7 @@ function CriterionCard({ x, flags, resolutions, override, carried, currentVersio
         <span className="chip">Confidence: {x.confidence}</span>
         {x.ai_status !== x.status && <span className="chip chip-filled">Changed by evidence check</span>}
         {override && <span className="chip chip-filled">Your reading: {STATUS_LABEL[override.status]}</span>}
+        {finding && <span className="chip chip-filled">{SEVERITIES[finding.severity]}</span>}
       </header>
       <div className="p-4 space-y-3 text-sm">
         {unresolved.length > 0 && <ul className="space-y-1">{unresolved.map((f) => <li key={f.id} className="border-l-2 border-ink pl-3 font-medium">{f.text}</li>)}</ul>}
@@ -619,8 +679,17 @@ function CriterionCard({ x, flags, resolutions, override, carried, currentVersio
               <option value="">No override</option>{STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
             </select>
           </label>
-          <label className="text-sm flex-1 min-w-[14rem]">Why<input value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} className={FIELD} /></label>
+          <label className="text-sm flex-1 min-w-[14rem]">Why you changed the rating (shown in both reports)<input value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} className={FIELD} /></label>
           <button type="button" className={BTN} disabled={(override?.status ?? "") === status && (override?.note ?? "") === note} onClick={() => onOverride(status, note)}>{status ? "Set my reading" : "Remove my reading"}</button>
+        </div>
+        <div className="hairline pt-3 flex flex-wrap items-end gap-3">
+          <label className="text-sm">How serious is this finding? (your judgement)
+            <select value={finding?.severity ?? ""} onChange={(e) => onFinding(e.target.value as Severity | "", finding?.note ?? "")} className="block mt-1 border border-ink bg-paper px-2 py-1.5 text-sm">
+              <option value="">Not set</option>{SEVERITY_KEYS.map((k) => <option key={k} value={k}>{SEVERITIES[k]}</option>)}
+            </select>
+          </label>
+          <label className="text-sm flex-1 min-w-[14rem]">Why (shown in both reports)<input value={finding?.note ?? ""} disabled={!finding} onChange={(e) => finding && onFinding(finding.severity, e.target.value)} maxLength={2000} className={FIELD} /></label>
+          <p className="w-full text-xs text-muted-foreground">Separate from the rating above. Only a reviewer sets this; a weakness is never an automatic fail, and only you decide whether something could block accreditation.</p>
         </div>
         {override && carried && carried.fromVersion !== null && carried.fromVersion !== currentVersion && <p className="text-xs text-muted-foreground">Your reading was first recorded on AI version {carried.fromVersion}{carried.by ? ` by ${carried.by}` : ""} and has been carried forward.</p>}
       </div>
@@ -638,7 +707,7 @@ function ReviewHistory({ reviews, versionOf }: { reviews: ReviewRow[]; versionOf
           const overrides = Object.entries(x.overrides ?? {});
           return (
             <li key={x.id} className="border border-ink p-3">
-              <div>{new Date(x.created_at).toLocaleString()} · {x.reviewer_name || "Unnamed reviewer"} · {DECISIONS[x.decision]}{x.signed_off ? " · signed off" : ""}{versionOf(x.assessment_id) ? ` · on AI version ${versionOf(x.assessment_id)}` : " · no AI version"}</div>
+              <div>{new Date(x.created_at).toLocaleString()} · {x.reviewer_name || "Unnamed reviewer"} · {reviewLabel(x)}{versionOf(x.assessment_id) ? ` · on AI version ${versionOf(x.assessment_id)}` : " · no AI version"}</div>
               {overrides.length > 0 && <div className="text-xs text-muted-foreground mt-1">Overrides: {overrides.map(([k, o]) => `${k.replace(/_/g, " ")} → ${STATUS_LABEL[o.status]}`).join("; ")}</div>}
               {x.reviewer_note && <p className="text-xs mt-1 whitespace-pre-wrap">{x.reviewer_note}</p>}
             </li>

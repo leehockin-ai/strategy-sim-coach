@@ -21,6 +21,7 @@ import { Route as AuthenticatedSessionsSessionIdRouteImport } from './routes/_au
 import { Route as AuthenticatedSessionsSessionIdActivitiesRouteImport } from './routes/_authenticated.sessions.$sessionId_.activities'
 import { Route as AuthenticatedSessionsSessionIdReportRouteImport } from './routes/_authenticated.sessions.$sessionId_.report'
 import { Route as LovableEmailTransactionalPreviewRouteImport } from './routes/lovable/email/transactional/preview'
+import { Route as AuthenticatedEngagementsCaseIdReportKindRouteImport } from './routes/_authenticated.engagements.$caseId_.report.$kind'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -88,6 +89,12 @@ const LovableEmailTransactionalPreviewRoute =
     path: '/lovable/email/transactional/preview',
     getParentRoute: () => rootRouteImport,
   } as any)
+const AuthenticatedEngagementsCaseIdReportKindRoute =
+  AuthenticatedEngagementsCaseIdReportKindRouteImport.update({
+    id: '/engagements/$caseId_/report/$kind',
+    path: '/engagements/$caseId/report/$kind',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -101,6 +108,7 @@ export interface FileRoutesByFullPath {
   '/sessions/$sessionId/activities': typeof AuthenticatedSessionsSessionIdActivitiesRoute
   '/sessions/$sessionId/report': typeof AuthenticatedSessionsSessionIdReportRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
+  '/engagements/$caseId/report/$kind': typeof AuthenticatedEngagementsCaseIdReportKindRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -114,6 +122,7 @@ export interface FileRoutesByTo {
   '/sessions/$sessionId/activities': typeof AuthenticatedSessionsSessionIdActivitiesRoute
   '/sessions/$sessionId/report': typeof AuthenticatedSessionsSessionIdReportRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
+  '/engagements/$caseId/report/$kind': typeof AuthenticatedEngagementsCaseIdReportKindRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -129,6 +138,7 @@ export interface FileRoutesById {
   '/_authenticated/sessions/$sessionId_/activities': typeof AuthenticatedSessionsSessionIdActivitiesRoute
   '/_authenticated/sessions/$sessionId_/report': typeof AuthenticatedSessionsSessionIdReportRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
+  '/_authenticated/engagements/$caseId_/report/$kind': typeof AuthenticatedEngagementsCaseIdReportKindRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -144,6 +154,7 @@ export interface FileRouteTypes {
     | '/sessions/$sessionId/activities'
     | '/sessions/$sessionId/report'
     | '/lovable/email/transactional/preview'
+    | '/engagements/$caseId/report/$kind'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -157,6 +168,7 @@ export interface FileRouteTypes {
     | '/sessions/$sessionId/activities'
     | '/sessions/$sessionId/report'
     | '/lovable/email/transactional/preview'
+    | '/engagements/$caseId/report/$kind'
   id:
     | '__root__'
     | '/'
@@ -171,6 +183,7 @@ export interface FileRouteTypes {
     | '/_authenticated/sessions/$sessionId_/activities'
     | '/_authenticated/sessions/$sessionId_/report'
     | '/lovable/email/transactional/preview'
+    | '/_authenticated/engagements/$caseId_/report/$kind'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -266,6 +279,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LovableEmailTransactionalPreviewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/engagements/$caseId_/report/$kind': {
+      id: '/_authenticated/engagements/$caseId_/report/$kind'
+      path: '/engagements/$caseId/report/$kind'
+      fullPath: '/engagements/$caseId/report/$kind'
+      preLoaderRoute: typeof AuthenticatedEngagementsCaseIdReportKindRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
   }
 }
 
@@ -278,6 +298,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedSessionsIndexRoute: typeof AuthenticatedSessionsIndexRoute
   AuthenticatedSessionsSessionIdActivitiesRoute: typeof AuthenticatedSessionsSessionIdActivitiesRoute
   AuthenticatedSessionsSessionIdReportRoute: typeof AuthenticatedSessionsSessionIdReportRoute
+  AuthenticatedEngagementsCaseIdReportKindRoute: typeof AuthenticatedEngagementsCaseIdReportKindRoute
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
@@ -291,6 +312,8 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
     AuthenticatedSessionsSessionIdActivitiesRoute,
   AuthenticatedSessionsSessionIdReportRoute:
     AuthenticatedSessionsSessionIdReportRoute,
+  AuthenticatedEngagementsCaseIdReportKindRoute:
+    AuthenticatedEngagementsCaseIdReportKindRoute,
 }
 
 const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(

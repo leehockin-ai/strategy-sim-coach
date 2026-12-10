@@ -15,7 +15,7 @@ export const listEngagementCases = createServerFn({ method: "GET" }).middleware(
   const { engagementCapability } = await import("./engagement.server");
   const cap = await engagementCapability(client);
   if (!cap.available) return { available: false, cases: [] };
-  const r = await client.from("engagement_cases").select("id,label,candidate_ref,data_basis,created_at,updated_at,engagement_assessments(version,status),engagement_reviews(decision,signed_off,created_at)").order("updated_at", { ascending: false }).limit(200);
+  const r = await client.from("engagement_cases").select("id,label,candidate_ref,data_basis,created_at,updated_at,engagement_assessments(version,status),engagement_reviews(decision,signed_off,created_at,report)").order("updated_at", { ascending: false }).limit(200);
   if (r.error) throw new Error("Cases could not be loaded.");
   return { available: true, cases: r.data as any[] };
 });

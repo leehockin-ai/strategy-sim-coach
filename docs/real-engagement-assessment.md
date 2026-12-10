@@ -77,3 +77,28 @@ simulator rubric, existing evaluations or the reviewer dashboard.
 - A source added as "Earlier assessment kept as a benchmark" is stored and shown to reviewers but is never placed in the AI input or the citation index, so an AI reading stays independent of it. Covered by a test.
 - Recorder transcripts with a time mark on its own line (for example `00:05:00`) are cited by that mark; text exported from a PDF with page markers is cited by page.
 - Manual check: add a benchmark, run an invented case, confirm coverage lists it as "Not read: benchmark kept apart" and no quote cites it.
+
+## Report packages (added 10 Dec 2026)
+
+Two reports are built from the same saved AI version and the same saved review (`src/lib/engagement-report.ts`), as one list
+of blocks per kind that is rendered both as the on-screen/print page and as Markdown.
+
+- **Internal reviewer report**: all nine criteria with the AI reading and confidence, the reviewer override shown separately,
+  final rating, finding severity, verified excerpts with locators, excerpts pointing the other way, observed weakness kept apart
+  from missing evidence, scope, decision rationale, private note, review checklist, withheld excerpts, coverage, sign-off and
+  administrative completion.
+- **Candidate report**: the same final ratings, findings, outcome and excerpts, plus project context, strengths, development
+  priorities, feedback and next steps. It leaves out the decision rationale, private note, checklist, benchmark, AI model details
+  and file links. A withheld excerpt keeps its source, position and stance.
+- **Rating and severity are separate.** Severity (development opportunity / clarification needed / potential accreditation
+  blocker) is entered only by a reviewer; nothing derives it from a rating, and a blocker needs a written reason.
+- **Outcome** is one of Certified / Certified with development priorities / Additional evidence required / Not yet certified,
+  entered by a reviewer. It can be saved as a proposal for another reviewer to validate; a proposal cannot be signed off.
+- The candidate report carries a DRAFT watermark until a final outcome is signed off and the reviewer approves the report.
+- Reports use the last **saved** review; unsaved edits are never exported. PDF is produced by the browser's print dialog.
+- Stored in `engagement_reviews.report` (jsonb). Older reviews without it read as "no outcome recorded".
+
+Limitations: the PDF depends on the browser's print dialog (headers, footers and page breaks vary by browser); the AI-drafted
+narrative text is the same in both reports and is not separately editable per report; redaction hides an excerpt's wording, not
+the AI's description of it, so a reviewer should read the narrative for client-sensitive detail before approving; approval and
+sign-off are recorded, but nothing is sent and no certificate is issued.

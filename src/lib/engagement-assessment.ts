@@ -2,7 +2,7 @@
 // deterministic guards applied to every AI result, reviewer flags and exports.
 // No scores, weights or thresholds live here; see engagement-rubric.ts.
 import { z } from "zod";
-import { CRITERION_KEYS, ENGAGEMENT_CRITERIA, RUBRIC_VERSION, THRESHOLDS, criterionLabel, type CriterionKey } from "./engagement-rubric";
+import { CRITERION_KEYS, ENGAGEMENT_CRITERIA, RUBRIC_VERSION, THRESHOLDS, contentHash, criterionLabel, type CriterionKey } from "./engagement-rubric";
 import type { Segment } from "./engagement-extract";
 
 // ── Source classes: who is speaking, and how directly it shows coach behaviour ─────────────
@@ -253,6 +253,34 @@ export function aiGate(input: { dataBasis: string; authorizations: Array<{ basis
 export const DECISIONS = { in_progress: "Review in progress", approve: "Approve the assessment", revise: "Assessment needs revision", request_evidence: "Request more evidence" } as const;
 export type Decision = keyof typeof DECISIONS;
 export const overrideSchema = z.object({ status: z.enum(STATUSES), note: z.string().trim().max(2000) }).strict();
+
+// ── Reviewer-authored report details: outcome, finding severity, scope, redactions ─────────
+// Human-entered only. A rating says what the evidence shows; severity is a separate judgement
+// that only a reviewer makes. Nothing here is computed, and no outcome is ever set automatically.
+export const OUTCOMES = { undecided: "No outcome recorded yet", certified: "Certified", certified_with_priorities: "Certified with development priorities", additional_evidence: "Additional evidence required", not_yet_certified: "Not yet certified" } as const;
+export type Outcome = keyof typeof OUTCOMES;
+export const OUTCOME_KEYS = Object.keys(OUTCOMES) as [Outcome, ...Outcome[]];
+export const SEVERITIES = { development_opportunity: "Development opportunity", clarification_needed: "Clarification needed", potential_blocker: "Potential accreditation blocker" } as const;
+export type Severity = keyof typeof SEVERITIES;
+export const SEVERITY_KEYS = Object.keys(SEVERITIES) as [Severity, ...Severity[]];
+export const reportSchema = z.object({
+  outcome: z.enum(OUTCOME_KEYS), stage: z.enum(["proposed", "final"]), validator: z.string().trim().max(120),
+  scope: z.string().max(4000), rationale: z.string().max(8000), next_steps: z.string().max(4000),
+  findings: z.record(z.enum(CRITERION_KEYS as [CriterionKey, ...CriterionKey[]]), z.object({ severity: z.enum(SEVERITY_KEYS), note: z.string().trim().max(2000) }).strict()),
+  redactions: z.record(z.string().max(160), z.object({ reason: z.string().trim().max(300) }).strict()),
+  candidate_approved: z.boolean(),
+}).strict();
+export type ReportExtras = z.infer<typeof reportSchema>;
+export const EMPTY_REPORT: ReportExtras = { outcome: "undecided", stage: "final", validator: "", scope: "", rationale: "", next_steps: "", findings: {}, redactions: {}, candidate_approved: false };
+export function reportOf(value: unknown): ReportExtras { const p = reportSchema.safeParse({ ...EMPTY_REPORT, ...(value && typeof value === "object" ? value : {}) }); return p.success ? p.data : EMPTY_REPORT; }
+/** Stable key for one verified excerpt, so a redaction follows it wherever it is quoted. */
+export const citationKey = (c: { segment_id: string; quote: string }) => `${c.segment_id}#${contentHash(normalizeQuote(c.quote))}`;
+/** The stored review status is derived from the human outcome; it never drives the outcome. */
+export function decisionFor(report: Pick<ReportExtras, "outcome" | "stage">, signedOff: boolean): Decision {
+  if (signedOff) return "approve";
+  return report.outcome === "additional_evidence" && report.stage === "final" ? "request_evidence" : "in_progress";
+}
+
 export const reviewSchema = z.object({
   caseId: z.string().uuid(), assessmentId: z.string().uuid().nullable(),
   decision: z.enum(["in_progress", "approve", "revise", "request_evidence"]),
@@ -260,13 +288,20 @@ export const reviewSchema = z.object({
   flagResolutions: z.record(z.string().max(120), z.object({ resolution: z.enum(["accepted", "overridden", "dismissed"]), note: z.string().trim().max(1000) }).strict()),
   candidateFeedback: z.string().max(12000), reviewerNote: z.string().max(6000), evidenceRequest: z.string().max(6000),
   signedOff: z.boolean(), reviewerName: z.string().trim().max(120),
+  report: reportSchema.optional(),
 }).strict().superRefine((v, ctx) => {
-  if (v.signedOff && v.decision !== "approve") ctx.addIssue({ code: "custom", message: "Sign-off is only possible when you approve the assessment." });
-  if (v.signedOff && !v.reviewerName) ctx.addIssue({ code: "custom", message: "Add your name to sign off." });
-  if (v.decision === "request_evidence" && !v.evidenceRequest.trim()) ctx.addIssue({ code: "custom", message: "Say what evidence you are requesting." });
+  const report = v.report ?? EMPTY_REPORT;
+  const issue = (message: string) => ctx.addIssue({ code: "custom", message });
+  if (v.signedOff && v.decision !== "approve") issue("Sign-off is only possible when you approve the assessment.");
+  if (v.signedOff && !v.reviewerName) issue("Add your name to sign off.");
+  if (v.signedOff && report.outcome === "undecided") issue("Choose an outcome before signing off.");
+  if (v.signedOff && report.stage === "proposed") issue("A proposed outcome can't be signed off. The validating reviewer records it as final first.");
+  if (report.candidate_approved && !v.signedOff) issue("The candidate report can only be approved together with a signed-off outcome.");
+  if ((v.decision === "request_evidence" || (report.outcome === "additional_evidence" && report.stage === "final")) && !v.evidenceRequest.trim()) issue("Say what evidence you are requesting.");
+  for (const f of Object.values(report.findings)) if (f?.severity === "potential_blocker" && !f.note) issue("Say why a finding could be an accreditation blocker.");
 });
 export type ReviewInput = z.infer<typeof reviewSchema>;
-export type ReviewRow = { id: string; assessment_id: string | null; decision: Decision; overrides: Record<string, { status: Status; note: string }>; flag_resolutions: Record<string, { resolution: string; note: string }>; candidate_feedback: string; reviewer_note: string; evidence_request: string; signed_off: boolean; admin_snapshot: AdminRequirements; reviewer_name: string; created_at: string };
+export type ReviewRow = { id: string; assessment_id: string | null; decision: Decision; overrides: Record<string, { status: Status; note: string }>; flag_resolutions: Record<string, { resolution: string; note: string }>; candidate_feedback: string; reviewer_note: string; evidence_request: string; signed_off: boolean; admin_snapshot: AdminRequirements; reviewer_name: string; created_at: string; report?: unknown };
 
 /** Unresolved flags are the only items a reviewer must look at. */
 export function openFlags(flags: Flag[], resolutions: Record<string, { resolution: string }>) { return flags.filter((f) => !resolutions[f.id]); }

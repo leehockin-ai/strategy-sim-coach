@@ -3,10 +3,9 @@ import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Shell } from "@/components/Shell";
-import { ReviewerOnly } from "@/components/EngagementWorkspace";
+import { ReviewerOnly, reviewLabel } from "@/components/EngagementWorkspace";
 import { addEngagementEvidence, createEngagementCase, listEngagementCases } from "@/lib/engagement.functions";
 import { SYNTHETIC_CASE, SYNTHETIC_SOURCES } from "@/lib/engagement-synthetic";
-import { DECISIONS, type Decision } from "@/lib/engagement-assessment";
 
 export const Route = createFileRoute("/_authenticated/engagements/")({
   head: () => ({ meta: [
@@ -77,7 +76,7 @@ function CasesPage() {
                       </span>
                       <span className="chip">{c.data_basis === "synthetic" ? "Invented example" : "Real material"}</span>
                       <span className="text-xs text-muted-foreground">{versions ? `${versions} AI version${versions === 1 ? "" : "s"}` : "No AI assessment"}</span>
-                      <span className="text-xs">{last ? `${DECISIONS[last.decision as Decision] ?? last.decision}${last.signed_off ? " · signed off" : ""}` : "Not reviewed"}</span>
+                      <span className="text-xs">{last ? reviewLabel(last) : "Not reviewed"}</span>
                     </Link>
                   </li>
                 );

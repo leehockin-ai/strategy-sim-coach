@@ -1,0 +1,2 @@
+ALTER TABLE public.engagement_reviews ADD COLUMN IF NOT EXISTS report jsonb NOT NULL DEFAULT '{}'::jsonb;
+COMMENT ON COLUMN public.engagement_reviews.report IS 'Reviewer-authored report details: certification outcome (proposed or final), scope, decision rationale, per-criterion finding severity, candidate-report redactions, next steps and candidate-report approval. Human-entered only; never written by AI.';

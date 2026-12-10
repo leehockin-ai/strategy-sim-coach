@@ -3,7 +3,7 @@
 // Callers must already have verified the reviewer/admin role.
 import { z } from "zod";
 import { EvidenceFileError, extractEvidence, LIMITS, MIME, segmentText, type ArchiveChild, type Extracted } from "./engagement-extract";
-import { adminOf, aiGate, applyGuards, assembleEvidence, AUTHORIZATION_STATEMENT, metadataOf, reviewSchema, SOURCE_CLASS_KEYS, type EvidenceRow, type ReviewInput } from "./engagement-assessment";
+import { adminOf, aiGate, applyGuards, assembleEvidence, AUTHORIZATION_STATEMENT, EMPTY_REPORT, metadataOf, reviewSchema, SOURCE_CLASS_KEYS, type EvidenceRow, type ReviewInput } from "./engagement-assessment";
 import { METHODOLOGY_VERSION, RUBRIC_VERSION, THRESHOLDS } from "./engagement-rubric";
 
 export const BUCKET = "engagement-evidence";
@@ -176,7 +176,7 @@ export async function saveReview(client: Client, input: ReviewInput) {
     if (a.error || !a.data || a.data.status !== "completed") throw new Error("That assessment version can't be reviewed.");
   }
   const r = await client.from("engagement_reviews").insert({ case_id: d.caseId, assessment_id: d.assessmentId, decision: d.decision, overrides: d.overrides, flag_resolutions: d.flagResolutions,
-    candidate_feedback: d.candidateFeedback, reviewer_note: d.reviewerNote, evidence_request: d.evidenceRequest, signed_off: d.signedOff, reviewer_name: d.reviewerName, admin_snapshot: adminOf(c.admin_requirements) }).select("id,created_at").single();
+    candidate_feedback: d.candidateFeedback, reviewer_note: d.reviewerNote, evidence_request: d.evidenceRequest, signed_off: d.signedOff, reviewer_name: d.reviewerName, admin_snapshot: adminOf(c.admin_requirements), report: d.report ?? EMPTY_REPORT }).select("id,created_at").single();
   if (r.error) throw new Error("Your review could not be saved. Nothing was changed; try again.");
   return r.data;
 }

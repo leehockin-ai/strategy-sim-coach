@@ -859,6 +859,7 @@ export type Database = {
           flag_resolutions: NonNullable<Json>
           id: string
           overrides: NonNullable<Json>
+          report: NonNullable<Json>
           reviewer_id: string
           reviewer_name: string
           reviewer_note: string
@@ -876,6 +877,7 @@ export type Database = {
           flag_resolutions?: NonNullable<Json>
           id?: string
           overrides?: NonNullable<Json>
+          report?: NonNullable<Json>
           reviewer_id?: string
           reviewer_name?: string
           reviewer_note?: string
@@ -892,6 +894,7 @@ export type Database = {
           flag_resolutions?: NonNullable<Json>
           id?: string
           overrides?: NonNullable<Json>
+          report?: NonNullable<Json>
           reviewer_id?: string
           reviewer_name?: string
           reviewer_note?: string

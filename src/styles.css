@@ -210,3 +210,22 @@
   .workspace-bmc > section:nth-child(9) { grid-column: 4 / 6; }
   .workspace-bmc > section:last-child { grid-column: 1 / -1; }
 }
+
+/* Engagement assessment reports: on-screen preview and print-ready PDF. */
+.report-watermark {
+  position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+  pointer-events: none; user-select: none; text-align: center; white-space: nowrap;
+  font-size: clamp(1.25rem, 6.5vw, 4.5rem); font-weight: 600; letter-spacing: 0.08em;
+  color: var(--ink); opacity: 0.09; transform: rotate(-28deg);
+}
+@page { size: A4; margin: 16mm 14mm; }
+@media print {
+  .no-print { display: none !important; }
+  html, body { background: #fff !important; }
+  .report-sheet { max-width: none; padding: 0; }
+  .report-sheet .report-h2, .report-sheet .report-h3 { break-after: avoid; }
+  .report-sheet .report-keep { break-inside: avoid; }
+  .report-sheet [role="region"] { overflow: visible; }
+  .report-watermark { opacity: 0.12; font-size: 32pt; }
+  .report-sheet, .report-sheet .bg-secondary, .report-sheet .bg-accent { print-color-adjust: exact; }
+}

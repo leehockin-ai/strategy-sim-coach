@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { SECTION_RUBRIC } from "./evaluation.functions";
 import { CRITERION_KEYS, ENGAGEMENT_CRITERIA, RUBRIC_VERSION, THRESHOLDS, contentHash } from "./engagement-rubric";
-import { aiGate, applyGuards, assembleEvidence, assessmentJsonSchema, carriedOverrides, openFlags, reviewBriefMarkdown, reviewSchema, verifyCitation, EMPTY_ADMIN, EMPTY_METADATA, type EvidenceRow, type RawAssessment, type ReviewRow, type SourceClass } from "./engagement-assessment";
+import { aiGate, applyGuards, assembleEvidence, assessmentJsonSchema, carriedOverrides, openFlags, reviewBriefMarkdown, reviewSchema, verifyCitation, EMPTY_ADMIN, EMPTY_METADATA, EMPTY_REPORT, type EvidenceRow, type RawAssessment, type ReviewRow, type SourceClass } from "./engagement-assessment";
 import { segmentText } from "./engagement-extract";
 
 const row = (seq: number, source_class: SourceClass, text: string, extra: Partial<EvidenceRow> = {}): EvidenceRow => ({ id: `00000000-0000-4000-8000-00000000000${seq}`, seq, name: `Source ${seq}`, kind: "pasted_text", source_class, format: "text", extraction_status: "extracted", segments: segmentText(text).segments, excluded_at: null, parent_id: null, ...extra });
@@ -152,7 +152,8 @@ describe("external AI gate fails closed", () => {
 describe("human review", () => {
   const input = { caseId: "00000000-0000-4000-8000-000000000001", assessmentId: "00000000-0000-4000-8000-000000000002", decision: "approve" as const, overrides: {}, flagResolutions: {}, candidateFeedback: "", reviewerNote: "", evidenceRequest: "", signedOff: true, reviewerName: "R" };
   it("sign-off requires approval and a name; an evidence request must say what", () => {
-    expect(reviewSchema.safeParse(input).success).toBe(true);
+    expect(reviewSchema.safeParse(input).success).toBe(false); // a sign-off now needs a human outcome
+    expect(reviewSchema.safeParse({ ...input, report: { ...EMPTY_REPORT, outcome: "certified" } }).success).toBe(true);
     expect(reviewSchema.safeParse({ ...input, decision: "revise" }).success).toBe(false);
     expect(reviewSchema.safeParse({ ...input, reviewerName: " " }).success).toBe(false);
     expect(reviewSchema.safeParse({ ...input, signedOff: false, decision: "request_evidence" }).success).toBe(false);
