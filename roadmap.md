@@ -153,3 +153,7 @@
 - [ ] Phase 3+ (connect Chapter 3 to the working-session outcome, navigation tidy-up) — awaiting user go-ahead
 - [x] Phase 3: Chapter 3 connected to bound Engagement Brief outcome, attributed team work/statements, open items and truthful session ending; old Step labels replaced; read-only, no migration. "Outcome unavailable" traced to test fixtures (empty brief / copied sessions without binding), not a binding bug.
 - [ ] Phase 3 follow-up: full fresh signed-in run (Scope → room with team turns → Chapter 3 → assessment) on a new disposable session; hosted site check.
+
+## Consented independent real-engagement first pass
+- [x] Record Lee’s confirmed consent on the imported private case; keep the benchmark separate.
+- [x] Existing workflow completed version 1 under case-only process-local authorisation: 11 sources read in full, benchmark excluded, 78/78 citations verified; saved headline and human-review controls visible with no page errors. 37 evidence tests passed. No shared AI switch, publication or candidate communication.
